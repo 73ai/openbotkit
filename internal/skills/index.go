@@ -3,6 +3,7 @@ package skills
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,8 +91,11 @@ func parseSkillFrontmatter(path string) (IndexEntry, error) {
 		return IndexEntry{}, err
 	}
 	defer f.Close()
+	return parseFrontmatter(f)
+}
 
-	scanner := bufio.NewScanner(f)
+func parseFrontmatter(r io.Reader) (IndexEntry, error) {
+	scanner := bufio.NewScanner(r)
 	inFrontmatter := false
 	var frontmatterLines []string
 
