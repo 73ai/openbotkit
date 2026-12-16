@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "astro build && cp ../install.sh dist/install.sh",
     "preview": "astro preview"
   },
   "dependencies": {
