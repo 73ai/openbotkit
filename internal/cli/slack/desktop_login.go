@@ -42,6 +42,38 @@ func SelectDesktopWorkspaces(creds []*desktop.Credentials) ([]*desktop.Credentia
 	return selected, nil
 }
 
+// ConnectDesktopWorkspaces asks which workspaces to connect, and which one is
+// the default when there are several. The caller saves cfg.
+func ConnectDesktopWorkspaces(cfg *config.Config, creds []*desktop.Credentials) error {
+	creds, err := SelectDesktopWorkspaces(creds)
+	if err != nil {
+		return err
+	}
+	names, err := AddDesktopWorkspaces(cfg, creds)
+	if err != nil {
+		return err
+	}
+	if all := workspaceNames(cfg.Slack); len(all) > 1 {
+		err := huh.NewForm(
+			huh.NewGroup(
+				huh.NewSelect[string]().
+					Title("Which workspace should obk use by default?").
+					Description("Change it later with: obk slack auth default <workspace>").
+					Options(huh.NewOptions(all...)...).
+					Value(&cfg.Slack.DefaultWorkspace),
+			),
+		).Run()
+		if err != nil {
+			return err
+		}
+	}
+	for i, name := range names {
+		fmt.Printf("  Authenticated with workspace %q (team: %s)\n", name, creds[i].TeamName)
+	}
+	fmt.Printf("  Default workspace: %s\n", cfg.Slack.DefaultWorkspace)
+	return nil
+}
+
 // AddDesktopWorkspaces stores credentials and records each workspace in cfg;
 // the caller saves cfg.
 func AddDesktopWorkspaces(cfg *config.Config, creds []*desktop.Credentials) ([]string, error) {
