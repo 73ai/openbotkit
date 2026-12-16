@@ -2,7 +2,7 @@
 set -eu
 
 # OpenBotKit installer
-# curl -fsSL https://raw.githubusercontent.com/73ai/openbotkit/master/install.sh | sh
+# curl -fsSL https://openbotkit.dev/install.sh | sh
 
 REPO="73ai/openbotkit"
 INSTALL_DIR="${OBK_INSTALL_DIR:-$HOME/.local/bin}"
