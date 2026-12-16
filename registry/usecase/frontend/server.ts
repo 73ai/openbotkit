@@ -11,8 +11,8 @@ const port = parseInt(process.env.PORT || "3000", 10);
 const apiTarget = process.env.API_URL || "http://localhost:8090";
 
 app.use(
-  "/api",
   createProxyMiddleware({
+    pathFilter: "/api",
     target: apiTarget,
     changeOrigin: true,
   })
@@ -32,7 +32,7 @@ app.get("/usecase.html", (_req, res) => {
   res.sendFile(path.join(distDir, "usecase.html"));
 });
 
-app.get("*", (_req, res) => {
+app.get("/{*path}", (_req, res) => {
   res.sendFile(path.join(distDir, "index.html"));
 });
 
