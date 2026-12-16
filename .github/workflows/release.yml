@@ -9,23 +9,16 @@ permissions:
 
 jobs:
   build-obkmacos:
-    strategy:
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-latest
-            target: arm64-apple-macosx14.0
-          - arch: amd64
-            runner: macos-latest
-            target: x86_64-apple-macosx13.0
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: swiftc -O -target ${{ matrix.target }} -o obkmacos-darwin-${{ matrix.arch }} swift/obkmacos.swift
+      - run: |
+          swiftc -O -target arm64-apple-macosx14.0 -o obkmacos-darwin-arm64 swift/obkmacos.swift
+          swiftc -O -target x86_64-apple-macosx13.0 -o obkmacos-darwin-amd64 swift/obkmacos.swift
       - uses: actions/upload-artifact@v4
         with:
-          name: obkmacos-darwin-${{ matrix.arch }}
-          path: obkmacos-darwin-${{ matrix.arch }}
+          name: obkmacos-darwin
+          path: obkmacos-darwin-*
 
   release:
     needs: build-obkmacos
