@@ -166,16 +166,12 @@ func TestResolveUser_PicksTheRightPerson(t *testing.T) {
 		{ID: "U5SAME", Name: "priya.ops", RealName: "Priya Nair"},
 	}})
 
-	for ref, want := range map[string]string{
-		"@rahul":       "U3HANDLE",
-		"@rahul kumar": "U2SHOWN",
-	} {
-		if id, err := r.ResolveUser(context.Background(), ref); err != nil || id != want {
-			t.Errorf("%q = %q, %v; want %q", ref, id, err, want)
-		}
+	if id, err := r.ResolveUser(context.Background(), "@rahul kumar"); err != nil || id != "U2SHOWN" {
+		t.Errorf("full name = %q, %v; want U2SHOWN", id, err)
 	}
 
 	for ref, listed := range map[string][]string{
+		"@rahul":      {"U2SHOWN", "U3HANDLE"},
 		"@Priya Nair": {"U4SAME", "U5SAME"},
 		"@shah":       {"U3HANDLE"},
 	} {
@@ -189,6 +185,11 @@ func TestResolveUser_PicksTheRightPerson(t *testing.T) {
 				t.Errorf("%q error %q does not list %s", ref, err, want)
 			}
 		}
+	}
+
+	found, err := r.FindUsers(context.Background(), "Shah rahul")
+	if err != nil || len(found) != 1 || found[0].ID != "U3HANDLE" {
+		t.Errorf("search = %+v, %v; want only U3HANDLE", found, err)
 	}
 
 	if id, err := r.ResolveUser(context.Background(), "@"); err == nil {
