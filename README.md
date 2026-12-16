@@ -54,7 +54,7 @@ AI agents can now read your email, send messages, and browse the web on your beh
 **macOS and Linux** (Windows is not supported):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/73ai/openbotkit/master/install.sh | sh
+curl -fsSL https://openbotkit.dev/install.sh | sh
 ```
 
 <details>

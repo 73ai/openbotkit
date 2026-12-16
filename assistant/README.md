@@ -6,7 +6,7 @@ Personal assistant powered by Claude Code with access to email, WhatsApp, conver
 
 1. Install and configure obk:
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/73ai/openbotkit/master/install.sh | sh
+   curl -fsSL https://openbotkit.dev/install.sh | sh
    obk setup
    ```
 
