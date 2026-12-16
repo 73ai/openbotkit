@@ -44,7 +44,7 @@ var skillsShowCmd = &cobra.Command{
 	Example: `  obk skills show email-read`,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		skillMD, refMD, entry, err := skills.GetSkill(args[0])
+		guide, entry, err := skills.SkillGuide(args[0])
 		if err != nil {
 			return err
 		}
@@ -53,12 +53,7 @@ var skillsShowCmd = &cobra.Command{
 		if entry.Repo != "" {
 			fmt.Printf("Repo: %s\n", entry.Repo)
 		}
-		fmt.Println("\n--- SKILL.md ---")
-		fmt.Print(skillMD)
-		if refMD != "" {
-			fmt.Println("\n--- REFERENCE.md ---")
-			fmt.Print(refMD)
-		}
+		fmt.Print(guide)
 		return nil
 	},
 }
