@@ -15,7 +15,7 @@
           pname = "obk";
           inherit version;
           src = self;
-          vendorHash = "sha256-T9XL3Vlt7d1JxYnlZ0KSqQubpVIH58u52DrypM48b84=";
+          vendorHash = "sha256-o3uCh8SOSM4ZOTLQj0aSK6ZTbsGFQ/IowD96fjkCTvE=";
           subPackages = [ "." ];
           env.CGO_ENABLED = 0;
           ldflags = [ "-s" "-w" "-X github.com/73ai/openbotkit/internal/cli.Version=${version}" ];
