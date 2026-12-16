@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -57,6 +58,10 @@ func (r *Resolver) ResolveUser(ctx context.Context, ref string) (string, error) 
 		return ref, nil
 	}
 
+	if strings.Trim(ref, "@ ") == "" {
+		return "", fmt.Errorf("empty user reference %q", ref)
+	}
+
 	users, err := r.loadUsers(ctx)
 	if err != nil {
 		return "", fmt.Errorf("resolve user %q: %w", ref, err)
@@ -64,19 +69,51 @@ func (r *Resolver) ResolveUser(ctx context.Context, ref string) (string, error) 
 
 	handle := strings.TrimPrefix(ref, "@")
 
+	var named, partial []User
 	for _, u := range users {
-		if u.Name == handle {
+		if u.Deleted {
+			continue
+		}
+		var profile UserProfile
+		if u.Profile != nil {
+			profile = *u.Profile
+		}
+		if u.Name == handle || strings.EqualFold(profile.Email, ref) {
 			return u.ID, nil
 		}
-		if u.Profile != nil && u.Profile.DisplayName == handle {
-			return u.ID, nil
-		}
-		// Email match.
-		if u.Profile != nil && u.Profile.Email != "" && u.Profile.Email == ref {
-			return u.ID, nil
+		names := []string{profile.DisplayName, profile.RealName, u.RealName}
+		if slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, handle) }) {
+			named = append(named, u)
+		} else if strings.Contains(strings.ToLower(strings.Join(append(names, u.Name), "\n")), strings.ToLower(handle)) {
+			partial = append(partial, u)
 		}
 	}
+	if len(named) == 1 {
+		return named[0].ID, nil
+	}
+	if len(named) > 1 {
+		return "", fmt.Errorf("user %q matches several people: %s; pass a user ID", ref, describeUsers(named))
+	}
+	if len(partial) > 0 {
+		return "", fmt.Errorf("user %q not found; similar: %s", ref, describeUsers(partial))
+	}
 	return "", fmt.Errorf("user %q not found", ref)
+}
+
+func describeUsers(users []User) string {
+	const maxListed = 10
+	var out []string
+	for _, u := range users[:min(len(users), maxListed)] {
+		name := u.RealName
+		if name == "" && u.Profile != nil {
+			name = u.Profile.RealName
+		}
+		out = append(out, fmt.Sprintf("%s (@%s, %s)", name, u.Name, u.ID))
+	}
+	if len(users) > maxListed {
+		out = append(out, fmt.Sprintf("and %d more", len(users)-maxListed))
+	}
+	return strings.Join(out, ", ")
 }
 
 func (r *Resolver) loadChannels(ctx context.Context) ([]Channel, error) {

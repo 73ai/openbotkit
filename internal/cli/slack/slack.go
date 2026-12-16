@@ -88,4 +88,5 @@ func init() {
 	Cmd.AddCommand(threadCmd)
 	Cmd.AddCommand(mediaCmd)
 	Cmd.AddCommand(replyCmd)
+	Cmd.AddCommand(sendCmd)
 }

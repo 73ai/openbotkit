@@ -98,7 +98,11 @@ var setupCmd = &cobra.Command{
 
 		if len(sources) == 0 {
 			fmt.Println("No sources selected. You can run setup again later.")
-			return nil
+			cfg, err := config.Load()
+			if err != nil {
+				return fmt.Errorf("load config: %w", err)
+			}
+			return setupAgentSkills(cfg, nil)
 		}
 
 		needsGoogle := false
@@ -247,6 +251,10 @@ var setupCmd = &cobra.Command{
 			fmt.Printf("  x %s (removed)\n", name)
 		}
 		fmt.Printf("  %d skills installed to %s\n", len(result.Installed), skills.SkillsDir())
+
+		if err := setupAgentSkills(cfg, sources); err != nil {
+			return err
+		}
 
 		fmt.Println("\n  Setup complete!")
 		fmt.Println("  Next steps:")

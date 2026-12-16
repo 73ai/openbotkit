@@ -10,7 +10,7 @@
 
 - Reading a channel's recent messages — use `obk slack read <channel>`
 - Searching across Slack — use `obk slack search "<query>"`
-- Sending a new message that isn't a reply to an existing thread
+- Sending a new message or direct message — use the `slack-send` skill
 
 ## Commands
 
@@ -75,6 +75,9 @@ Then read the file. For images, that means you can actually see what was shared.
 obk slack reply https://acme.slack.com/archives/C01Q9G9CD6X/p1785334150236249 --text "fixed in v2.4"
 echo "fixed in v2.4" | obk slack reply --channel-id C01Q9G9CD6X --thread-id p1785334150236249
 ```
+
+Add `--file <path>` to attach a file; repeat it for several. With `--file`, the text is optional and
+the output lists the files instead of a message permalink.
 
 Same addressing as `thread`. The body comes from `--text` or stdin; piped stdin wins. It is sent
 **verbatim** — no markdown conversion, so write Slack mrkdwn (`*bold*`, not `**bold**`). Multi-line

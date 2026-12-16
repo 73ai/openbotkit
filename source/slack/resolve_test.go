@@ -3,6 +3,7 @@ package slack
 import (
 	"context"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -153,6 +154,45 @@ func TestResolveUser_Email(t *testing.T) {
 	}
 	if id != "U1" {
 		t.Errorf("got %q", id)
+	}
+}
+
+func TestResolveUser_PicksTheRightPerson(t *testing.T) {
+	r := NewResolver(&mockAPI{users: []User{
+		{ID: "U1OLD", Name: "rahul", Deleted: true},
+		{ID: "U2SHOWN", Name: "rk", Profile: &UserProfile{DisplayName: "rahul", RealName: "Rahul Kumar"}},
+		{ID: "U3HANDLE", Name: "rahul", Profile: &UserProfile{RealName: "Rahul Shah"}},
+		{ID: "U4SAME", Name: "priya.eng", RealName: "Priya Nair"},
+		{ID: "U5SAME", Name: "priya.ops", RealName: "Priya Nair"},
+	}})
+
+	for ref, want := range map[string]string{
+		"@rahul":       "U3HANDLE",
+		"@rahul kumar": "U2SHOWN",
+	} {
+		if id, err := r.ResolveUser(context.Background(), ref); err != nil || id != want {
+			t.Errorf("%q = %q, %v; want %q", ref, id, err, want)
+		}
+	}
+
+	for ref, listed := range map[string][]string{
+		"@Priya Nair": {"U4SAME", "U5SAME"},
+		"@shah":       {"U3HANDLE"},
+	} {
+		id, err := r.ResolveUser(context.Background(), ref)
+		if err == nil {
+			t.Errorf("%q resolved to %s, want an error", ref, id)
+			continue
+		}
+		for _, want := range listed {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%q error %q does not list %s", ref, err, want)
+			}
+		}
+	}
+
+	if id, err := r.ResolveUser(context.Background(), "@"); err == nil {
+		t.Errorf("empty reference resolved to %s", id)
 	}
 }
 

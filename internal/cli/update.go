@@ -2,6 +2,8 @@ package cli
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 
 	"github.com/73ai/openbotkit/config"
 	"github.com/73ai/openbotkit/internal/skills"
@@ -20,7 +22,11 @@ var updateCmd = &cobra.Command{
 			return fmt.Errorf("load config: %w", err)
 		}
 
-		if exe, err := runningBinaryPath(); !updateSkillsOnly && err == nil && nixManaged(exe) {
+		exe, err := runningBinaryPath()
+		if err != nil {
+			return fmt.Errorf("locate running binary: %w", err)
+		}
+		if !updateSkillsOnly && nixManaged(exe) {
 			fmt.Println("obk is installed by Nix; update it through your flake or profile")
 		} else if !updateSkillsOnly {
 			fmt.Println("Updating obk binary...")
@@ -35,6 +41,10 @@ var updateCmd = &cobra.Command{
 				if err := reinstallServices(); err != nil {
 					return err
 				}
+				// The new binary carries the new skills; this process still has the old ones.
+				refresh := exec.Command(exe, "update", "--skills-only")
+				refresh.Stdout, refresh.Stderr = os.Stdout, os.Stderr
+				return refresh.Run()
 			}
 		}
 
@@ -55,7 +65,7 @@ var updateCmd = &cobra.Command{
 		}
 		fmt.Printf("  %d skills installed, manifest updated\n", len(result.Installed))
 
-		return nil
+		return refreshAgentSkills(cfg)
 	},
 }
 

@@ -1,7 +1,6 @@
 package slack
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -17,15 +16,15 @@ var replyCmd = &cobra.Command{
 
 Accepts a message permalink, or --channel-id plus --thread-id. The body comes
 from --text or from stdin; piped stdin wins. It is sent verbatim, so Slack
-mrkdwn is your responsibility. The message posts immediately, with no
-confirmation prompt.`,
+mrkdwn is your responsibility. --file attaches files. The message posts
+immediately, with no confirmation prompt.`,
 	Example: `  obk slack reply https://acme.slack.com/archives/C01ABC23DEF/p1785334150236249 --text "fixed in v2.4"
-  echo "fixed in v2.4" | obk slack reply --channel-id C01ABC23DEF --thread-id p1785334150236249`,
+  echo "fixed in v2.4" | obk slack reply --channel-id C01ABC23DEF --thread-id p1785334150236249
+  obk slack reply https://acme.slack.com/archives/C01ABC23DEF/p1785334150236249 --file ./device-test.log`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		channelFlag, _ := cmd.Flags().GetString("channel-id")
 		threadFlag, _ := cmd.Flags().GetString("thread-id")
-		text, _ := cmd.Flags().GetString("text")
 
 		if len(args) == 1 && (channelFlag != "" || threadFlag != "") {
 			return fmt.Errorf("pass a permalink or --channel-id/--thread-id, not both")
@@ -41,13 +40,9 @@ confirmation prompt.`,
 			return err
 		}
 
-		if piped, err := readPipedStdin(); err != nil {
+		text, files, err := readContent(cmd)
+		if err != nil {
 			return err
-		} else if piped != "" {
-			text = piped
-		}
-		if text == "" {
-			return fmt.Errorf("empty message; pass --text or pipe the body on stdin")
 		}
 
 		client, _, workspace, err := loadClientAndCache(ref)
@@ -77,26 +72,7 @@ confirmation prompt.`,
 			return err
 		}
 
-		postedTS, err := client.PostMessage(cmd.Context(), channelID, text, rootTS)
-		if err != nil {
-			return fmt.Errorf("post reply: %w", err)
-		}
-
-		out := map[string]string{
-			"channel_id": channelID,
-			"thread_id":  slacksrc.TSToMessageID(rootTS),
-			"ts":         postedTS,
-			"message_id": slacksrc.TSToMessageID(postedTS),
-		}
-		if link, err := client.GetPermalink(cmd.Context(), channelID, postedTS); err == nil {
-			out["permalink"] = link
-		} else {
-			fmt.Fprintf(os.Stderr, "posted, but could not fetch permalink: %v\n", err)
-		}
-
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(out)
+		return deliver(cmd.Context(), client, channelID, rootTS, text, files)
 	},
 }
 
@@ -121,4 +97,5 @@ func init() {
 	replyCmd.Flags().String("channel-id", "", "Channel ID or name (with --thread-id)")
 	replyCmd.Flags().String("thread-id", "", "Message ID of any message in the thread, e.g. p1785334150236249")
 	replyCmd.Flags().String("text", "", "Message body; omit to read from stdin")
+	replyCmd.Flags().StringArray("file", nil, "File to attach; repeat for several")
 }
