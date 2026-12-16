@@ -104,3 +104,59 @@ func TestAddDesktopWorkspaces_KeepsExistingDefault(t *testing.T) {
 		t.Errorf("slack cfg = %+v", cfg.Slack)
 	}
 }
+
+func TestAuthDefaultCmd_ChangesOnlyTheDefault(t *testing.T) {
+	t.Setenv("OBK_CONFIG_DIR", t.TempDir())
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Slack = multiWorkspaceConfig()
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := authDefaultCmd.RunE(authDefaultCmd, []string{"Beta Corp"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := authDefaultCmd.RunE(authDefaultCmd, []string{"unknown"}); err == nil {
+		t.Error("accepted a workspace that is not connected")
+	}
+
+	saved, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Slack.DefaultWorkspace != "beta-corp" || len(saved.Slack.Workspaces) != 2 {
+		t.Errorf("saved = %+v", saved.Slack)
+	}
+}
+
+func TestLogout_NeverPicksANewDefaultAmongSeveral(t *testing.T) {
+	t.Setenv("OBK_CONFIG_DIR", t.TempDir())
+	keyring.MockInit()
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Slack = multiWorkspaceConfig()
+	cfg.Slack.Workspaces["gamma"] = config.SlackWorkspace{TeamName: "Gamma"}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	authLogoutCmd.Flags().Set("force", "true")
+	t.Cleanup(func() { authLogoutCmd.Flags().Set("force", "false") })
+
+	for _, step := range []struct{ logout, want string }{{"acme", ""}, {"gamma", ""}} {
+		if err := authLogoutCmd.RunE(authLogoutCmd, []string{step.logout}); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.Slack.DefaultWorkspace != step.want {
+			t.Errorf("after logout of %s default = %q, want %q", step.logout, saved.Slack.DefaultWorkspace, step.want)
+		}
+	}
+}

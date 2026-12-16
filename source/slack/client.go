@@ -515,6 +515,10 @@ func (c *Client) ResolveUser(ctx context.Context, ref string) (string, error) {
 	return c.resolver.ResolveUser(ctx, ref)
 }
 
+func (c *Client) FindUsers(ctx context.Context, query string) ([]User, error) {
+	return c.resolver.FindUsers(ctx, query)
+}
+
 // ResolveDestination resolves a channel reference, or a person's @handle,
 // email or user ID, to the channel ID to post in.
 func (c *Client) ResolveDestination(ctx context.Context, ref string) (string, error) {

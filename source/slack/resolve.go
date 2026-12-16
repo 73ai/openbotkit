@@ -68,47 +68,73 @@ func (r *Resolver) ResolveUser(ctx context.Context, ref string) (string, error) 
 	}
 
 	handle := strings.TrimPrefix(ref, "@")
-
-	var named, partial []User
-	for _, u := range users {
-		if u.Deleted {
-			continue
-		}
-		var profile UserProfile
-		if u.Profile != nil {
-			profile = *u.Profile
-		}
-		if u.Name == handle || strings.EqualFold(profile.Email, ref) {
+	matches := matchUsers(users, handle)
+	for _, u := range matches {
+		if u.Profile != nil && u.Profile.Email != "" && strings.EqualFold(u.Profile.Email, ref) {
 			return u.ID, nil
 		}
-		names := []string{profile.DisplayName, profile.RealName, u.RealName}
-		if slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, handle) }) {
-			named = append(named, u)
-		} else if strings.Contains(strings.ToLower(strings.Join(append(names, u.Name), "\n")), strings.ToLower(handle)) {
-			partial = append(partial, u)
+	}
+	switch {
+	case len(matches) == 0:
+		return "", fmt.Errorf("user %q not found", ref)
+	case len(matches) > 1:
+		return "", fmt.Errorf("user %q matches several people: %s; pass a user ID", ref, describeUsers(matches))
+	case !slices.ContainsFunc(matches[0].names(), func(n string) bool { return strings.EqualFold(n, handle) }):
+		return "", fmt.Errorf("user %q not found; similar: %s", ref, describeUsers(matches))
+	}
+	return matches[0].ID, nil
+}
+
+// FindUsers returns the active users whose names, handle or email contain
+// every word of query.
+func (r *Resolver) FindUsers(ctx context.Context, query string) ([]User, error) {
+	query = strings.TrimPrefix(strings.TrimSpace(query), "@")
+	if query == "" {
+		return nil, fmt.Errorf("empty user search")
+	}
+	users, err := r.loadUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	return matchUsers(users, query), nil
+}
+
+func matchUsers(users []User, query string) []User {
+	words := strings.Fields(strings.ToLower(query))
+	var matches []User
+	for _, u := range users {
+		text := u.names()
+		if u.Profile != nil {
+			text = append(text, u.Profile.Email)
+		}
+		joined := strings.ToLower(strings.Join(text, "\n"))
+		if !u.Deleted && !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(joined, w) }) {
+			matches = append(matches, u)
 		}
 	}
-	if len(named) == 1 {
-		return named[0].ID, nil
+	return matches
+}
+
+func (u User) names() []string {
+	names := []string{u.Name, u.RealName, u.DisplayName}
+	if u.Profile != nil {
+		names = append(names, u.Profile.RealName, u.Profile.DisplayName)
 	}
-	if len(named) > 1 {
-		return "", fmt.Errorf("user %q matches several people: %s; pass a user ID", ref, describeUsers(named))
+	return names
+}
+
+func (u User) FullName() string {
+	if u.RealName == "" && u.Profile != nil {
+		return u.Profile.RealName
 	}
-	if len(partial) > 0 {
-		return "", fmt.Errorf("user %q not found; similar: %s", ref, describeUsers(partial))
-	}
-	return "", fmt.Errorf("user %q not found", ref)
+	return u.RealName
 }
 
 func describeUsers(users []User) string {
 	const maxListed = 10
 	var out []string
 	for _, u := range users[:min(len(users), maxListed)] {
-		name := u.RealName
-		if name == "" && u.Profile != nil {
-			name = u.Profile.RealName
-		}
-		out = append(out, fmt.Sprintf("%s (@%s, %s)", name, u.Name, u.ID))
+		out = append(out, fmt.Sprintf("%s (@%s, %s)", u.FullName(), u.Name, u.ID))
 	}
 	if len(users) > maxListed {
 		out = append(out, fmt.Sprintf("and %d more", len(users)-maxListed))

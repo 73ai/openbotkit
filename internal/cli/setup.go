@@ -799,18 +799,7 @@ func setupSlack(cfg *config.Config) error {
 
 		creds, err := desktop.Extract()
 		if err == nil {
-			creds, err = slackcli.SelectDesktopWorkspaces(creds)
-			if err != nil {
-				return err
-			}
-			names, err := slackcli.AddDesktopWorkspaces(cfg, creds)
-			if err != nil {
-				return err
-			}
-			for i, name := range names {
-				fmt.Printf("  Authenticated with workspace %q (team: %s)\n", name, creds[i].TeamName)
-			}
-			return nil
+			return slackcli.ConnectDesktopWorkspaces(cfg, creds)
 		}
 		fmt.Printf("  Desktop auto-detect failed: %v\n", err)
 		fmt.Println("  Falling back to manual token entry.")
