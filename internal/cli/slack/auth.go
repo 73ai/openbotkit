@@ -68,25 +68,15 @@ func authLoginDesktop() error {
 		return fmt.Errorf("desktop extraction failed: %w", err)
 	}
 
-	creds, err = SelectDesktopWorkspaces(creds)
-	if err != nil {
-		return err
-	}
-
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	names, err := AddDesktopWorkspaces(cfg, creds)
-	if err != nil {
+	if err := ConnectDesktopWorkspaces(cfg, creds); err != nil {
 		return err
 	}
 	if err := cfg.Save(); err != nil {
 		return fmt.Errorf("save config: %w", err)
-	}
-
-	for i, name := range names {
-		fmt.Printf("Authenticated with workspace %q (team: %s)\n", name, creds[i].TeamName)
 	}
 	return nil
 }
@@ -192,9 +182,10 @@ var authLogoutCmd = &cobra.Command{
 			delete(cfg.Slack.Workspaces, workspace)
 			if cfg.Slack.DefaultWorkspace == workspace {
 				cfg.Slack.DefaultWorkspace = ""
-				for name := range cfg.Slack.Workspaces {
-					cfg.Slack.DefaultWorkspace = name
-					break
+				if names := workspaceNames(cfg.Slack); len(names) == 1 {
+					cfg.Slack.DefaultWorkspace = names[0]
+				} else if len(names) > 1 {
+					fmt.Printf("No default workspace now. Pick one of %s with: obk slack auth default <workspace>\n", strings.Join(names, ", "))
 				}
 			}
 			if err := cfg.Save(); err != nil {
@@ -203,6 +194,29 @@ var authLogoutCmd = &cobra.Command{
 		}
 
 		fmt.Printf("Logged out of workspace %q\n", workspace)
+		return nil
+	},
+}
+
+var authDefaultCmd = &cobra.Command{
+	Use:     "default <workspace>",
+	Short:   "Set the default Slack workspace",
+	Example: `  obk slack auth default my-company`,
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		cfg, err := config.Load()
+		if err != nil {
+			return fmt.Errorf("load config: %w", err)
+		}
+		workspace, err := resolveWorkspace(cfg.Slack, args[0], "")
+		if err != nil {
+			return err
+		}
+		cfg.Slack.DefaultWorkspace = workspace
+		if err := cfg.Save(); err != nil {
+			return fmt.Errorf("save config: %w", err)
+		}
+		fmt.Printf("Default workspace: %s\n", workspace)
 		return nil
 	},
 }
@@ -277,4 +291,5 @@ func init() {
 	authCmd.AddCommand(authLoginCmd)
 	authCmd.AddCommand(authLogoutCmd)
 	authCmd.AddCommand(authStatusCmd)
+	authCmd.AddCommand(authDefaultCmd)
 }
