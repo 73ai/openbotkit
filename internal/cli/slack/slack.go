@@ -89,4 +89,5 @@ func init() {
 	Cmd.AddCommand(mediaCmd)
 	Cmd.AddCommand(replyCmd)
 	Cmd.AddCommand(sendCmd)
+	Cmd.AddCommand(usersCmd)
 }

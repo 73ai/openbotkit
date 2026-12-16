@@ -15,13 +15,13 @@ var sendCmd = &cobra.Command{
 	Short: "Send a message or files to a Slack channel or person",
 	Long: `Send a new message to a Slack channel or a direct message to a person, as you.
 
---to takes a channel (name, ID or URL) or a person (@handle, "@Full Name",
-email or user ID). If a name matches several people, the candidates are listed
-and nothing is sent. The body comes from --text or from stdin; piped stdin
+--to takes a channel (name, ID or URL) or a person (user ID, email, @handle or
+"@Full Name"). Find the user ID with: obk slack users <name>. If a handle or name
+matches several people, the candidates are listed and nothing is sent. The body comes from --text or from stdin; piped stdin
 wins. It is sent verbatim, so Slack mrkdwn is your responsibility. The message
 posts immediately, with no confirmation prompt.`,
 	Example: `  obk slack send --to general --text "deploy is done"
-  obk slack send --to @alice --text "test log attached" --file ./device-test.log
+  obk slack send --to U01ABC23DEF --text "test log attached" --file ./device-test.log
   obk slack send --to alice@example.com --file before.png --file after.png`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -34,13 +34,13 @@ posts immediately, with no confirmation prompt.`,
 			return err
 		}
 
-		client, err := loadClient()
+		client, _, workspace, err := loadClientAndCache(nil)
 		if err != nil {
 			return err
 		}
 		channelID, err := client.ResolveDestination(cmd.Context(), to)
 		if err != nil {
-			return err
+			return fmt.Errorf("workspace %q: %w", workspace, err)
 		}
 		return deliver(cmd.Context(), client, channelID, "", text, files)
 	},
@@ -99,7 +99,7 @@ func deliver(ctx context.Context, client *slacksrc.Client, channelID, rootTS, te
 }
 
 func init() {
-	sendCmd.Flags().String("to", "", "Channel name, ID or URL, or a person's @handle, email or user ID")
+	sendCmd.Flags().String("to", "", "Channel name, ID or URL, or a person's user ID, email or @handle")
 	sendCmd.Flags().String("text", "", "Message body; omit to read from stdin")
 	sendCmd.Flags().StringArray("file", nil, "File to attach; repeat for several")
 }
