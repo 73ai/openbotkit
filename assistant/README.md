@@ -10,11 +10,11 @@ Personal assistant powered by Claude Code with access to email, WhatsApp, conver
    obk setup
    ```
 
-2. This directory must be symlinked outside the repo to avoid loading the parent CLAUDE.md.
+2. This directory must be symlinked outside the repo to avoid loading the parent AGENTS.md.
 
-   Claude Code walks up the directory tree and loads all CLAUDE.md files from parent directories.
+   Claude Code walks up the directory tree and loads all AGENTS.md files from parent directories.
    There is no way to disable this ([open feature request](https://github.com/anthropics/claude-code/issues/20880)).
-   If you run `claude` directly from `assistant/` inside the repo, it will load the root CLAUDE.md
+   If you run `claude` directly from `assistant/` inside the repo, it will load the root AGENTS.md
    (dev rules, commit conventions, etc.) into the assistant context, which is not what we want.
 
    ```bash
@@ -33,6 +33,6 @@ Personal assistant powered by Claude Code with access to email, WhatsApp, conver
 
 ## What's inside
 
-- `CLAUDE.md` — personal assistant persona and behavioral rules
+- `AGENTS.md` — personal assistant persona and behavioral rules
 - `.claude/settings.json` — Stop hook for conversation capture, gws permissions
 - `.claude/skills → ~/.obk/skills` — symlink to installed skills (created by `make install`)
