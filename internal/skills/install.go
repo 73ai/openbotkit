@@ -27,6 +27,7 @@ var builtinSkills = map[string]SkillMeta{
 	"telegram-read":   {RequiresAuth: "telegram"},
 	"telegram-send":   {RequiresAuth: "telegram", Write: true},
 	"slack-thread":    {RequiresAuth: "slack", Write: true},
+	"slack-send":      {RequiresAuth: "slack", Write: true},
 	"history-read":    {},
 	"memory-save":     {},
 	"web-search":      {},
