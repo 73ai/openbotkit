@@ -386,7 +386,7 @@ func (c *Client) DownloadFile(ctx context.Context, rawURL string, w io.Writer) e
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 
-	resp, err := c.downloadClient().Do(req)
+	resp, err := c.transferClient().Do(req)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", rawURL, err)
 	}
@@ -405,7 +405,7 @@ func (c *Client) DownloadFile(ctx context.Context, rawURL string, w io.Writer) e
 	return nil
 }
 
-func (c *Client) downloadClient() *http.Client {
+func (c *Client) transferClient() *http.Client {
 	return &http.Client{Timeout: 5 * time.Minute}
 }
 
@@ -432,6 +432,22 @@ func (c *Client) PostMessage(ctx context.Context, channel, text, threadTS string
 		return "", fmt.Errorf("parse post response: %w", err)
 	}
 	return resp.TS, nil
+}
+
+// OpenDM returns the direct message channel with a user, creating it if needed.
+func (c *Client) OpenDM(ctx context.Context, userID string) (string, error) {
+	body, err := c.call(ctx, "conversations.open", url.Values{"users": {userID}})
+	if err != nil {
+		return "", err
+	}
+
+	var resp struct {
+		Channel Channel `json:"channel"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return "", fmt.Errorf("parse open response: %w", err)
+	}
+	return resp.Channel.ID, nil
 }
 
 // GetPermalink returns the public link to a message. The workspace subdomain
@@ -497,6 +513,20 @@ func (c *Client) ResolveChannel(ctx context.Context, ref string) (string, error)
 // ResolveUser resolves a user reference to an ID using the client's Resolver.
 func (c *Client) ResolveUser(ctx context.Context, ref string) (string, error) {
 	return c.resolver.ResolveUser(ctx, ref)
+}
+
+// ResolveDestination resolves a channel reference, or a person's @handle,
+// email or user ID, to the channel ID to post in.
+func (c *Client) ResolveDestination(ctx context.Context, ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if !isUserID(ref) && !strings.Contains(ref, "@") {
+		return c.ResolveChannel(ctx, ref)
+	}
+	userID, err := c.ResolveUser(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	return c.OpenDM(ctx, userID)
 }
 
 // AuthTest validates the current credentials and returns team/user info.
