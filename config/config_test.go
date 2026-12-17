@@ -1068,3 +1068,28 @@ func TestBotTokenRef_RoundTrip(t *testing.T) {
 		t.Fatalf("bot_token_ref lost on round trip: %+v", loaded.Channels.Telegram)
 	}
 }
+
+func TestEventHooksEnabledFromYAML(t *testing.T) {
+	cases := map[string]bool{
+		"":                                   true,
+		"daemon:\n  gmail_sync_period: 5m\n": true,
+		"daemon:\n  disable_event_hooks: false\n": true,
+		"daemon:\n  disable_event_hooks: true\n":  false,
+	}
+	for content, want := range cases {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadFrom(path)
+		if err != nil {
+			t.Fatalf("load %q: %v", content, err)
+		}
+		if got := cfg.EventHooksEnabled(); got != want {
+			t.Errorf("EventHooksEnabled for %q = %v, want %v", content, got, want)
+		}
+	}
+	if !(&Config{}).EventHooksEnabled() {
+		t.Error("a config without a daemon section must keep hooks enabled")
+	}
+}

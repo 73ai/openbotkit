@@ -174,8 +174,9 @@ type GoogleProviderConfig struct {
 }
 
 type DaemonConfig struct {
-	GmailSyncPeriod string        `yaml:"gmail_sync_period,omitempty"` // default "15m"
-	JobsStorage     StorageConfig `yaml:"jobs_storage,omitempty"`
+	GmailSyncPeriod   string        `yaml:"gmail_sync_period,omitempty"` // default "15m"
+	DisableEventHooks bool          `yaml:"disable_event_hooks,omitempty"`
+	JobsStorage       StorageConfig `yaml:"jobs_storage,omitempty"`
 }
 
 type WhatsAppAccount struct {
@@ -617,6 +618,10 @@ func (c *Config) applyDefaults() {
 	if c.Daemon.GmailSyncPeriod == "" {
 		c.Daemon.GmailSyncPeriod = "15m"
 	}
+}
+
+func (c *Config) EventHooksEnabled() bool {
+	return c.Daemon == nil || !c.Daemon.DisableEventHooks
 }
 
 func (c *Config) GmailDataDSN() string {
