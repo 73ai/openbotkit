@@ -3,6 +3,8 @@
 All notable changes to OpenBotKit are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.18.4] (2026-12-17)
+
 ## [0.18.3] (2026-12-16)
 
 ## [0.18.2] (2026-12-16)
