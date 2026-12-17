@@ -12,6 +12,7 @@ import (
 	"github.com/73ai/openbotkit/config"
 	"github.com/73ai/openbotkit/daemon"
 	"github.com/73ai/openbotkit/daemon/service"
+	"github.com/73ai/openbotkit/internal/macapp"
 	"github.com/73ai/openbotkit/internal/platform"
 	"github.com/73ai/openbotkit/internal/server"
 )
@@ -116,6 +117,9 @@ var serviceInstallCmd = &cobra.Command{
 				return fmt.Errorf("install %s: %w", name, err)
 			}
 			fmt.Printf("%s service installed (platform: %s)\n", name, service.DetectPlatform())
+		}
+		if _, ok := macapp.Executable(); service.DetectPlatform() == service.PlatformMacOS && !ok {
+			fmt.Println("OpenBotKit.app is not installed, so macOS asks for permissions again after every update. Run obk update to install it.")
 		}
 		return nil
 	},

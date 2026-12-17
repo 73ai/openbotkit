@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 
 	"github.com/73ai/openbotkit/config"
+	"github.com/73ai/openbotkit/daemon/service"
+	"github.com/73ai/openbotkit/internal/macapp"
 	"github.com/73ai/openbotkit/internal/skills"
 	"github.com/spf13/cobra"
 )
@@ -34,13 +37,21 @@ var updateCmd = &cobra.Command{
 			if err != nil {
 				return fmt.Errorf("update obk binary: %w", err)
 			}
-			if !updated {
-				fmt.Printf("  obk %s is already the latest\n", tag)
-			} else {
+			if updated {
 				fmt.Printf("  obk %s installed\n", tag)
+			} else {
+				fmt.Printf("  obk %s is already the latest\n", tag)
+			}
+			appInstalled, err := refreshMacApp(tag, updated)
+			if err != nil {
+				return err
+			}
+			if updated || appInstalled || usesLegacyWrapper() {
 				if err := reinstallServices(); err != nil {
 					return err
 				}
+			}
+			if updated {
 				// The new binary carries the new skills; this process still has the old ones.
 				refresh := exec.Command(exe, "update", "--skills-only")
 				refresh.Stdout, refresh.Stderr = os.Stdout, os.Stderr
@@ -67,6 +78,35 @@ var updateCmd = &cobra.Command{
 
 		return refreshAgentSkills(cfg)
 	},
+}
+
+func refreshMacApp(tag string, binaryUpdated bool) (bool, error) {
+	if runtime.GOOS != "darwin" {
+		return false, nil
+	}
+	if _, installed := macapp.Executable(); installed && !binaryUpdated {
+		return false, nil
+	}
+	fmt.Println("Updating OpenBotKit.app...")
+	installed, err := installMacApp(tag)
+	if err != nil {
+		return false, fmt.Errorf("update OpenBotKit.app: %w", err)
+	}
+	if !installed {
+		fmt.Printf("  obk %s has no OpenBotKit.app\n", tag)
+		return false, nil
+	}
+	fmt.Println("  OpenBotKit.app installed")
+	return true, nil
+}
+
+func usesLegacyWrapper() bool {
+	for _, name := range allServices {
+		if service.LegacyWrapperInstalled(name) {
+			return true
+		}
+	}
+	return false
 }
 
 func init() {

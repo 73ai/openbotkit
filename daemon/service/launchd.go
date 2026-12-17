@@ -62,6 +62,11 @@ func (m *launchdManager) legacyWrapperPath() (string, error) {
 	return filepath.Join(home, ".obk", "bin", "openbotkit-"+m.name), nil
 }
 
+func LegacyWrapperInstalled(name string) bool {
+	path, err := (&launchdManager{name: name}).legacyWrapperPath()
+	return err == nil && fileExists(path)
+}
+
 func xmlEscape(s string) string {
 	var b strings.Builder
 	xml.EscapeText(&b, []byte(s))
