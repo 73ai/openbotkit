@@ -11,15 +11,7 @@
       macApp = pkgs: obk: pkgs.runCommand "obk-app" { } ''
         mkdir -p $out/Contents/MacOS
         cp ${obk}/bin/openbotkit $out/Contents/MacOS/openbotkit
-        cp ${pkgs.writeText "Info.plist" (pkgs.lib.generators.toPlist { escape = true; } {
-          CFBundleExecutable = "openbotkit";
-          CFBundleIdentifier = "com.73ai.openbotkit";
-          CFBundleName = "OpenBotKit";
-          CFBundlePackageType = "APPL";
-          LSUIElement = true;
-          NSAppleEventsUsageDescription = "OpenBotKit syncs your Apple Notes.";
-          NSContactsUsageDescription = "OpenBotKit syncs your contacts.";
-        })} $out/Contents/Info.plist
+        cp ${./packaging/macos/Info.plist} $out/Contents/Info.plist
       '';
     in
     {

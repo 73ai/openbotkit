@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>openbotkit</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.73ai.openbotkit</string>
+	<key>CFBundleName</key>
+	<string>OpenBotKit</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>OpenBotKit syncs your Apple Notes.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>OpenBotKit syncs your contacts.</string>
+</dict>
+</plist>
