@@ -19,7 +19,7 @@ check_signature() {
   grep -q "certificate leaf\[subject.OU\] = $APPLE_TEAM_ID" <<< "$requirement" || { echo "$path: requirement lacks team" >&2; return 1; }
   codesign -d --entitlements - --xml "$path" 2> /dev/null > "$scratch/entitlements.plist"
   for key in com.apple.security.automation.apple-events com.apple.security.personal-information.addressbook; do
-    [ "$(plutil -extract "$key" raw "$scratch/entitlements.plist")" = true ] || { echo "$path: entitlement $key missing" >&2; return 1; }
+    [ "$(/usr/libexec/PlistBuddy -c "Print :$key" "$scratch/entitlements.plist")" = true ] || { echo "$path: entitlement $key missing" >&2; return 1; }
   done
   echo "ok $path ($identifier)"
 }
