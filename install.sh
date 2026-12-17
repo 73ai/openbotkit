@@ -106,6 +106,42 @@ install_from_source() {
     ln -sf "$INSTALL_DIR/openbotkit" "$INSTALL_DIR/obk"
 }
 
+install_macos_app() {
+    [ "$OS" = "darwin" ] || return 0
+    [ -n "$VERSION" ] || return 0
+
+    app_asset="openbotkit-app_${VERSION#v}_darwin_${ARCH}.tar.gz"
+    app_base="https://github.com/${REPO}/releases/download/${VERSION}"
+    app_tmp=$(mktemp -d)
+
+    if ! download "$app_base/$app_asset" "$app_tmp/$app_asset" 2>/dev/null; then
+        warn "OpenBotKit.app is not part of ${VERSION}, so macOS asks for permissions again after every update"
+        rm -rf "$app_tmp"
+        return 0
+    fi
+
+    log "Installing OpenBotKit.app"
+    download "$app_base/openbotkit_${VERSION#v}_checksums.txt" "$app_tmp/checksums.txt"
+    expected=$(awk -v name="$app_asset" '$2 == name { print $1 }' "$app_tmp/checksums.txt")
+    actual=$(shasum -a 256 "$app_tmp/$app_asset" | awk '{ print $1 }')
+    if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+        fatal "checksum mismatch for $app_asset"
+    fi
+
+    app_dir="$HOME/Applications/OpenBotKit.app"
+    mkdir -p "$HOME/Applications"
+    rm -rf "$app_dir.new" "$app_dir.old"
+    mkdir "$app_dir.new"
+    tar -xzf "$app_tmp/$app_asset" -C "$app_dir.new" --strip-components=1
+    if [ -d "$app_dir" ]; then mv "$app_dir" "$app_dir.old"; fi
+    mv "$app_dir.new" "$app_dir"
+    rm -rf "$app_dir.old" "$app_tmp"
+
+    if ls "$OBK_DIR"/bin/openbotkit-* >/dev/null 2>&1; then
+        warn "Your background services still start through shell wrappers. Run 'obk service install' to move them onto OpenBotKit.app."
+    fi
+}
+
 install_macos_helper() {
     [ "$OS" = "darwin" ] || return 0
 
@@ -214,6 +250,7 @@ main() {
         install_binary
     fi
 
+    install_macos_app
     install_macos_helper
     ensure_path
     install_skills
