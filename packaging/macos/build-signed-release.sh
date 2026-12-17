@@ -25,6 +25,7 @@ swift_target() {
   esac
 }
 
+mkdir -p "$out"
 cd "$root"
 for arch in arm64 amd64; do
   binary="$work/obk_darwin_$arch/obk"
