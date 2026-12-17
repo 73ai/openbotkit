@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,9 +16,30 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/73ai/openbotkit/internal/macapp"
 )
 
 const releaseRepo = "73ai/openbotkit"
+
+var downloadBase = "https://github.com/" + releaseRepo + "/releases/download/"
+
+type httpStatusError struct {
+	url  string
+	code int
+	text string
+}
+
+func (e *httpStatusError) Error() string { return fmt.Sprintf("GET %s: %s", e.url, e.text) }
+
+func isNotFound(err error) bool {
+	var statusErr *httpStatusError
+	return errors.As(err, &statusErr) && statusErr.code == http.StatusNotFound
+}
+
+func macAppAssetName(tag, goarch string) string {
+	return fmt.Sprintf("openbotkit-app_%s_darwin_%s.tar.gz", strings.TrimPrefix(tag, "v"), goarch)
+}
 
 func releaseAssetName(tag, goos, goarch string) string {
 	return fmt.Sprintf("openbotkit_%s_%s_%s.tar.gz", strings.TrimPrefix(tag, "v"), goos, goarch)
@@ -97,7 +119,7 @@ func httpGet(url string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
+		return nil, &httpStatusError{url: url, code: resp.StatusCode, text: resp.Status}
 	}
 	return io.ReadAll(resp.Body)
 }
@@ -127,7 +149,7 @@ func selfUpdate() (string, bool, error) {
 	if strings.TrimPrefix(tag, "v") == strings.TrimPrefix(Version, "v") {
 		return tag, false, nil
 	}
-	base := "https://github.com/" + releaseRepo + "/releases/download/" + tag + "/"
+	base := downloadBase + tag + "/"
 	asset := releaseAssetName(tag, runtime.GOOS, runtime.GOARCH)
 	archive, err := httpGet(base + asset)
 	if err != nil {
@@ -152,6 +174,29 @@ func selfUpdate() (string, bool, error) {
 		return "", false, fmt.Errorf("replace %s: %w", target, err)
 	}
 	return tag, true, nil
+}
+
+func installMacApp(tag string) (bool, error) {
+	base := downloadBase + tag + "/"
+	asset := macAppAssetName(tag, runtime.GOARCH)
+	archive, err := httpGet(base + asset)
+	if isNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	checksums, err := httpGet(base + checksumsAssetName(tag))
+	if err != nil {
+		return false, err
+	}
+	if err := verifyChecksum(archive, asset, checksums); err != nil {
+		return false, err
+	}
+	if err := macapp.Install(archive); err != nil {
+		return false, fmt.Errorf("install OpenBotKit.app: %w", err)
+	}
+	return true, nil
 }
 
 func nixManaged(path string) bool {

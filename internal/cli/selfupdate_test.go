@@ -6,9 +6,15 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
+
+	"github.com/73ai/openbotkit/internal/macapp"
 )
 
 func buildArchive(t *testing.T, files map[string]string) []byte {
@@ -105,5 +111,144 @@ func TestNixManaged(t *testing.T) {
 		if got := nixManaged(path); got != want {
 			t.Errorf("nixManaged(%q) = %v, want %v", path, got, want)
 		}
+	}
+}
+
+func serveRelease(t *testing.T, tag string, files map[string][]byte) *int {
+	t.Helper()
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		body, ok := files[strings.TrimPrefix(r.URL.Path, "/"+tag+"/")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	old := downloadBase
+	downloadBase = srv.URL + "/"
+	t.Cleanup(func() { downloadBase = old })
+	return &requests
+}
+
+func appArchive(t *testing.T, version string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, f := range []struct {
+		name, body string
+		mode       int64
+	}{
+		{"OpenBotKit.app/Contents/MacOS/openbotkit", "binary " + version, 0o755},
+		{"OpenBotKit.app/Contents/Info.plist", "plist", 0o644},
+		{"OpenBotKit.app/Contents/CodeResources", "ticket " + version, 0o644},
+	} {
+		tw.WriteHeader(&tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.body)), Typeflag: tar.TypeReg})
+		tw.Write([]byte(f.body))
+	}
+	tw.Close()
+	gz.Close()
+	return buf.Bytes()
+}
+
+func checksumLine(data []byte, name string) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]) + "  " + name + "\n"
+}
+
+func TestMacAppAssetName(t *testing.T) {
+	if got := macAppAssetName("v0.19.0", "arm64"); got != "openbotkit-app_0.19.0_darwin_arm64.tar.gz" {
+		t.Errorf("asset = %q", got)
+	}
+}
+
+func TestInstallMacApp(t *testing.T) {
+	const tag = "v0.19.0"
+	asset := macAppAssetName(tag, runtime.GOARCH)
+	archive := appArchive(t, "0.19.0")
+	checksums := checksumsAssetName(tag)
+
+	t.Run("installs a verified app", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		serveRelease(t, tag, map[string][]byte{
+			asset:     archive,
+			checksums: []byte(checksumLine(archive, asset)),
+		})
+		installed, err := installMacApp(tag)
+		if err != nil || !installed {
+			t.Fatalf("installMacApp = %v, %v", installed, err)
+		}
+		exe, ok := macapp.Executable()
+		if !ok {
+			t.Fatal("app executable missing after install")
+		}
+		if got, _ := os.ReadFile(exe); string(got) != "binary 0.19.0" {
+			t.Errorf("executable = %q", got)
+		}
+	})
+
+	t.Run("a release without an app asset is not an error", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		serveRelease(t, tag, map[string][]byte{checksums: []byte("deadbeef  openbotkit_0.19.0_linux_amd64.tar.gz\n")})
+		installed, err := installMacApp(tag)
+		if err != nil || installed {
+			t.Fatalf("installMacApp = %v, %v, want false and no error", installed, err)
+		}
+		if _, ok := macapp.Executable(); ok {
+			t.Error("an app appeared without an asset")
+		}
+	})
+
+	t.Run("a tampered app is rejected and the installed app stays", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		if err := macapp.Install(appArchive(t, "0.18.0")); err != nil {
+			t.Fatal(err)
+		}
+		tampered := appArchive(t, "evil")
+		serveRelease(t, tag, map[string][]byte{
+			asset:     tampered,
+			checksums: []byte(checksumLine(archive, asset)),
+		})
+		installed, err := installMacApp(tag)
+		if err == nil || installed {
+			t.Fatalf("installMacApp = %v, %v, want a checksum error", installed, err)
+		}
+		exe, _ := macapp.Executable()
+		if got, _ := os.ReadFile(exe); string(got) != "binary 0.18.0" {
+			t.Errorf("installed app changed to %q", got)
+		}
+	})
+
+	t.Run("an app missing from the checksums is rejected", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		serveRelease(t, tag, map[string][]byte{
+			asset:     archive,
+			checksums: []byte("deadbeef  openbotkit_0.19.0_linux_amd64.tar.gz\n"),
+		})
+		if installed, err := installMacApp(tag); err == nil || installed {
+			t.Fatalf("installMacApp = %v, %v, want an error", installed, err)
+		}
+	})
+}
+
+func TestRefreshMacAppKeepsCurrentAppWithoutDownloading(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the app is installed on macOS only")
+	}
+	t.Setenv("HOME", t.TempDir())
+	if err := macapp.Install(appArchive(t, "0.19.0")); err != nil {
+		t.Fatal(err)
+	}
+	requests := serveRelease(t, "v0.19.0", nil)
+	installed, err := refreshMacApp("v0.19.0", false)
+	if err != nil || installed {
+		t.Fatalf("refreshMacApp = %v, %v", installed, err)
+	}
+	if *requests != 0 {
+		t.Errorf("made %d requests for an app that is already installed", *requests)
 	}
 }
