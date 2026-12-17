@@ -203,3 +203,47 @@ func (p *recordingPusher) Push(_ context.Context, message string) error {
 	p.messages = append(p.messages, message)
 	return nil
 }
+
+func TestWork_DisabledInConfigSkipsClassification(t *testing.T) {
+	dir := t.TempDir()
+	hooksDB, _, chanReg := setupHookTest(t)
+
+	gmailDBPath := filepath.Join(dir, "gmail.db")
+	gmailDB, _ := store.Open(store.SQLiteConfig(gmailDBPath))
+	gmailsrc.Migrate(gmailDB)
+	gmailsrc.SaveEmail(gmailDB, &gmailsrc.Email{
+		MessageID: "18f2c9a7b4e1d3f0",
+		Account:   "pj@example.com",
+		From:      "billing@aws.amazon.com",
+		Subject:   "Your AWS account is suspended",
+		Body:      "Payment failed. Update your card within 24 hours.",
+		Date:      time.Now(),
+	})
+	gmailDB.Close()
+
+	hookID, _ := hooks.Create(hooksDB, &hooks.EventHook{
+		EventType: "gmail_sync",
+		Prompt:    "You will receive an email. Decide if it is urgent.",
+		Channel:   "telegram",
+		ModelTier: "nano",
+	})
+	cfg := config.Default()
+	cfg.Gmail.Storage.Driver = "sqlite"
+	cfg.Gmail.Storage.DSN = gmailDBPath
+	cfg.Models = nil
+	cfg.Daemon.DisableEventHooks = true
+	pusher := &recordingPusher{}
+	chanReg.Register("telegram", pusher)
+
+	w := &EventHookWorker{Cfg: cfg, ChanReg: chanReg, HooksDB: hooksDB}
+	if err := w.Work(context.Background(), makeJob(hookID, []int64{1})); err != nil {
+		t.Fatalf("Work with hooks disabled = %v, want nil", err)
+	}
+	if len(pusher.messages) != 0 {
+		t.Errorf("pushed %v, want nothing", pusher.messages)
+	}
+	hook, _ := hooks.Get(hooksDB, hookID)
+	if hook.LastRunAt != nil {
+		t.Error("a disabled run must not record a last run")
+	}
+}

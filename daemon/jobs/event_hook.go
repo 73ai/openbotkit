@@ -32,6 +32,10 @@ type EventHookWorker struct {
 }
 
 func (w *EventHookWorker) Work(ctx context.Context, job *river.Job[EventHookArgs]) error {
+	if !w.Cfg.EventHooksEnabled() {
+		slog.Info("event hooks disabled in config, skipping", "hook_id", job.Args.HookID)
+		return nil
+	}
 	hook, err := hooks.Get(w.HooksDB, job.Args.HookID)
 	if err != nil {
 		return fmt.Errorf("load hook %d: %w", job.Args.HookID, err)
