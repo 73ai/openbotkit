@@ -25,3 +25,4 @@ assistant/.claude/skills
 
 # Talks (local presentation files)
 talks/
+/dist-darwin/
