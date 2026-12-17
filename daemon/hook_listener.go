@@ -62,6 +62,9 @@ func (l *HookListener) Run(ctx context.Context) {
 }
 
 func (l *HookListener) handleEvent(ctx context.Context, sig SyncSignal) {
+	if !l.cfg.EventHooksEnabled() {
+		return
+	}
 	enabled, err := hooks.ListEnabled(l.hooksDB, sig.Source+"_sync")
 	if err != nil {
 		slog.Warn("hook: list failed", "source", sig.Source, "err", err)
@@ -98,7 +101,7 @@ func (l *HookListener) handleEvent(ctx context.Context, sig SyncSignal) {
 }
 
 func (l *HookListener) ensureDefaults() {
-	if !config.IsSourceLinked("gmail") {
+	if !l.cfg.EventHooksEnabled() || !config.IsSourceLinked("gmail") {
 		return
 	}
 	existing, err := hooks.ListEnabled(l.hooksDB, "gmail_sync")

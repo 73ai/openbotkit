@@ -151,6 +151,44 @@ func TestHookListener_HandleEvent_SkipsNoData(t *testing.T) {
 	}
 }
 
+func TestHookListener_HandleEvent_DisabledInConfig(t *testing.T) {
+	dir := t.TempDir()
+	hooksDB, _ := store.Open(store.SQLiteConfig(filepath.Join(dir, "hooks.db")))
+	defer hooksDB.Close()
+	hooks.Migrate(hooksDB)
+	hooks.Create(hooksDB, &hooks.EventHook{
+		EventType: "gmail_sync",
+		Prompt:    "test",
+		Channel:   "telegram",
+		ModelTier: "nano",
+	})
+
+	jobsDB, _ := sql.Open("sqlite", filepath.Join(dir, "jobs.db"))
+	defer jobsDB.Close()
+	jobsDB.SetMaxOpenConns(1)
+	driver := riversqlite.New(jobsDB)
+	migrator, _ := rivermigrate.New(driver, nil)
+	migrator.Migrate(context.Background(), rivermigrate.DirectionUp, nil)
+
+	cfg := config.Default()
+	cfg.Daemon.DisableEventHooks = true
+	workers := river.NewWorkers()
+	river.AddWorker(workers, &jobs.EventHookWorker{Cfg: cfg, ChanReg: channel.NewRegistry(), HooksDB: hooksDB})
+	riverClient, _ := river.NewClient(driver, &river.Config{
+		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}},
+		Workers: workers,
+	})
+
+	listener := NewHookListener(cfg, riverClient, jobsDB, NewSyncNotifier(), hooksDB)
+	listener.handleEvent(context.Background(), SyncSignal{Source: "gmail", Data: []int64{1, 2}})
+
+	var count int
+	jobsDB.QueryRow("SELECT count(*) FROM river_job WHERE kind = 'event_hook'").Scan(&count)
+	if count != 0 {
+		t.Errorf("expected 0 jobs with hooks disabled in config, got %d", count)
+	}
+}
+
 func TestHookListener_HandleEvent_NoHooks(t *testing.T) {
 	dir := t.TempDir()
 	hooksDBPath := filepath.Join(dir, "hooks.db")
