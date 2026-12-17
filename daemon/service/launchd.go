@@ -1,11 +1,15 @@
 package service
 
 import (
+	"encoding/xml"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+
+	"github.com/73ai/openbotkit/internal/macapp"
 )
 
 const plistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
@@ -50,7 +54,7 @@ func (m *launchdManager) plistPath() (string, error) {
 	return filepath.Join(home, "Library", "LaunchAgents", m.label()+".plist"), nil
 }
 
-func (m *launchdManager) wrapperPath() (string, error) {
+func (m *launchdManager) legacyWrapperPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("get home dir: %w", err)
@@ -58,8 +62,64 @@ func (m *launchdManager) wrapperPath() (string, error) {
 	return filepath.Join(home, ".obk", "bin", "openbotkit-"+m.name), nil
 }
 
-func shellescape(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+func xmlEscape(s string) string {
+	var b strings.Builder
+	xml.EscapeText(&b, []byte(s))
+	return b.String()
+}
+
+func renderPlist(label string, programArgs []string, logPath string, env map[string]string) string {
+	var args []string
+	for _, a := range programArgs {
+		args = append(args, fmt.Sprintf("\t\t<string>%s</string>", xmlEscape(a)))
+	}
+
+	var envXML string
+	if len(env) > 0 {
+		keys := make([]string, 0, len(env))
+		for k := range env {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		lines := []string{"\t<key>EnvironmentVariables</key>", "\t<dict>"}
+		for _, k := range keys {
+			lines = append(lines, fmt.Sprintf("\t\t<key>%s</key>", xmlEscape(k)), fmt.Sprintf("\t\t<string>%s</string>", xmlEscape(env[k])))
+		}
+		lines = append(lines, "\t</dict>")
+		envXML = strings.Join(lines, "\n")
+	}
+
+	return fmt.Sprintf(plistTemplate, xmlEscape(label), strings.Join(args, "\n"), xmlEscape(programArgs[0]), envXML, xmlEscape(logPath), xmlEscape(logPath))
+}
+
+func (m *launchdManager) writeJob(cfg *ServiceConfig) (string, error) {
+	path, err := m.plistPath()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg.LogPath), 0700); err != nil {
+		return "", fmt.Errorf("create log dir: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return "", fmt.Errorf("create LaunchAgents dir: %w", err)
+	}
+
+	program := cfg.BinaryPath
+	if app, ok := macapp.Executable(); ok {
+		program = app
+	}
+	content := renderPlist(m.label(), append([]string{program}, cfg.Args...), cfg.LogPath, cfg.Env)
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		return "", fmt.Errorf("write plist: %w", err)
+	}
+	m.removeLegacyWrapper()
+	return path, nil
+}
+
+func (m *launchdManager) removeLegacyWrapper() {
+	if wrapper, err := m.legacyWrapperPath(); err == nil {
+		os.Remove(wrapper)
+	}
 }
 
 func (m *launchdManager) Install(cfg *ServiceConfig) error {
@@ -67,54 +127,14 @@ func (m *launchdManager) Install(cfg *ServiceConfig) error {
 	if err != nil {
 		return err
 	}
+	_ = exec.Command("launchctl", "unload", path).Run()
 
-	if err := os.MkdirAll(filepath.Dir(cfg.LogPath), 0700); err != nil {
-		return fmt.Errorf("create log dir: %w", err)
-	}
-
-	// Create a named wrapper script so macOS Login Items shows
-	// "obk-daemon" / "obk-server" instead of two identical "obk" entries.
-	wrapper, err := m.wrapperPath()
-	if err != nil {
+	if _, err := m.writeJob(cfg); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(wrapper), 0700); err != nil {
-		return fmt.Errorf("create wrapper dir: %w", err)
-	}
-
-	parts := []string{shellescape(cfg.BinaryPath)}
-	for _, a := range cfg.Args {
-		parts = append(parts, shellescape(a))
-	}
-	script := "#!/bin/sh\nexec " + strings.Join(parts, " ") + "\n"
-	if err := os.WriteFile(wrapper, []byte(script), 0755); err != nil {
-		return fmt.Errorf("write wrapper: %w", err)
-	}
-
-	argsXML := fmt.Sprintf("\t\t<string>%s</string>", wrapper)
-
-	var envXML string
-	if len(cfg.Env) > 0 {
-		var envLines []string
-		envLines = append(envLines, "\t<key>EnvironmentVariables</key>")
-		envLines = append(envLines, "\t<dict>")
-		for k, v := range cfg.Env {
-			envLines = append(envLines, fmt.Sprintf("\t\t<key>%s</key>", k))
-			envLines = append(envLines, fmt.Sprintf("\t\t<string>%s</string>", v))
-		}
-		envLines = append(envLines, "\t</dict>")
-		envXML = strings.Join(envLines, "\n")
-	}
-
-	content := fmt.Sprintf(plistTemplate, m.label(), argsXML, cfg.BinaryPath, envXML, cfg.LogPath, cfg.LogPath)
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		return fmt.Errorf("write plist: %w", err)
-	}
-
 	if err := exec.Command("launchctl", "load", path).Run(); err != nil {
 		return fmt.Errorf("launchctl load: %w", err)
 	}
-
 	return nil
 }
 
@@ -156,9 +176,7 @@ func (m *launchdManager) Uninstall() error {
 		return fmt.Errorf("remove plist: %w", err)
 	}
 
-	if wrapper, err := m.wrapperPath(); err == nil {
-		os.Remove(wrapper)
-	}
+	m.removeLegacyWrapper()
 
 	return nil
 }
