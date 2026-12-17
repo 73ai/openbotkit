@@ -12,7 +12,7 @@ create() {
   security create-keychain -p "$password" "$keychain"
   security set-keychain-settings -lut 3600 "$keychain"
   security unlock-keychain -p "$password" "$keychain"
-  security import "$certificate" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+  security import "$certificate" -f pkcs12 -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
   security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
   security list-keychains -d user -s "$keychain" login.keychain-db
   echo "KEYCHAIN_PATH=$keychain" >> "$GITHUB_ENV"
