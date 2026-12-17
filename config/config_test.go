@@ -91,6 +91,34 @@ func TestLoadFromMissingFile(t *testing.T) {
 	}
 }
 
+func TestLoadFromLinkToUnmountedVolumeFailsUntilItMounts(t *testing.T) {
+	dir := t.TempDir()
+	volume := filepath.Join(dir, "nix", "store")
+	target := filepath.Join(volume, "home-files", "config.yaml")
+	link := filepath.Join(dir, "config.yaml")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg, err := LoadFrom(link); err == nil {
+		t.Fatalf("dangling config link loaded as %+v, want an error so the service restarts", cfg)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("mode: remote\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadFrom(link)
+	if err != nil {
+		t.Fatalf("load after mount: %v", err)
+	}
+	if !cfg.IsRemote() {
+		t.Fatal("expected the linked config once its volume is mounted")
+	}
+}
+
 func TestRequireSetup_NoModels(t *testing.T) {
 	cfg := Default()
 	if err := cfg.RequireSetup(); err == nil {
