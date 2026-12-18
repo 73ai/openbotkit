@@ -30,7 +30,7 @@ cd "$root"
 for arch in arm64 amd64; do
   binary="$work/obk_darwin_$arch/obk"
   app="$work/app_darwin_$arch/OpenBotKit.app"
-  mkdir -p "$(dirname "$binary")" "$app/Contents/MacOS"
+  mkdir -p "$(dirname "$binary")" "$app/Contents/MacOS" "$app/Contents/Resources"
 
   CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build \
     -ldflags "-s -w -X github.com/73ai/openbotkit/internal/cli.Version=$version" \
@@ -38,6 +38,7 @@ for arch in arm64 amd64; do
 
   cp "$binary" "$app/Contents/MacOS/openbotkit"
   cp "$here/Info.plist" "$app/Contents/Info.plist"
+  "$here/make-icns.sh" "$root/website/public/favicon.svg" "$app/Contents/Resources/OpenBotKit.icns"
   sign -i "$bundle_id" "$binary"
   sign "$app"
 

@@ -29,6 +29,9 @@ jobs:
             echo "value=0.0.0-dispatch.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Install icon tools
+        run: brew install librsvg libicns
+
       - name: Create signing keychain
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
