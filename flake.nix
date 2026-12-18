@@ -8,8 +8,12 @@
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
       forAll = f: nixpkgs.lib.genAttrs systems (s: f nixpkgs.legacyPackages.${s});
       version = self.shortRev or self.dirtyShortRev or "dev";
+      macIcon = pkgs: pkgs.runCommand "obk-icon.icns" { nativeBuildInputs = [ pkgs.librsvg pkgs.libicns ]; } ''
+        bash ${./packaging/macos/make-icns.sh} ${./website/public/favicon.svg} $out
+      '';
       macApp = pkgs: obk: pkgs.runCommand "obk-app" { } ''
-        mkdir -p $out/Contents/MacOS
+        mkdir -p $out/Contents/MacOS $out/Contents/Resources
+        cp ${macIcon pkgs} $out/Contents/Resources/OpenBotKit.icns
         cp ${obk}/bin/openbotkit $out/Contents/MacOS/openbotkit
         cp ${./packaging/macos/Info.plist} $out/Contents/Info.plist
       '';
