@@ -33,6 +33,7 @@
           meta.mainProgram = "obk";
         };
         default = obk;
+        appIcon = macIcon pkgs;
       });
 
       devShells = forAll (pkgs: {
