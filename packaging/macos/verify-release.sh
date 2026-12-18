@@ -37,6 +37,7 @@ for arch in arm64 amd64; do
   app="$scratch/$arch/OpenBotKit.app"
   codesign --verify --deep --strict --verbose=2 "$app"
   check_signature "$app" com.73ai.openbotkit
+  test -s "$app/Contents/Resources/OpenBotKit.icns" || { echo "$app: missing icon" >&2; exit 1; }
   xcrun stapler validate "$app"
   spctl --assess --type execute --verbose=4 "$app"
   file "$app/Contents/MacOS/openbotkit" | grep -q "$( [ "$arch" = arm64 ] && echo arm64 || echo x86_64 )" || { echo "$app: wrong architecture" >&2; exit 1; }

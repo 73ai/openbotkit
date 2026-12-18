@@ -9,7 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  build-icon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      - run: |
+          mkdir app-icon
+          cp "$(nix build .#appIcon --no-link --print-out-paths)" app-icon/OpenBotKit.icns
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-icon
+          path: app-icon
+          if-no-files-found: error
+
   sign-darwin:
+    needs: build-icon
     if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     env:
@@ -29,8 +44,10 @@ jobs:
             echo "value=0.0.0-dispatch.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install icon tools
-        run: brew install librsvg libicns
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-icon
+          path: ${{ runner.temp }}/app-icon
 
       - name: Create signing keychain
         env:
@@ -42,7 +59,7 @@ jobs:
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           VERSION: ${{ steps.version.outputs.value }}
-        run: packaging/macos/build-signed-release.sh "$VERSION" "$OUT" "$RUNNER_TEMP/darwin-work"
+        run: packaging/macos/build-signed-release.sh "$VERSION" "$OUT" "$RUNNER_TEMP/darwin-work" "$RUNNER_TEMP/app-icon/OpenBotKit.icns"
 
       - name: Notarize and staple
         env:

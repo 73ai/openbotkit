@@ -4,6 +4,7 @@ set -euo pipefail
 version="${1:?version}"
 out="${2:?output directory}"
 work="${3:?work directory}"
+icon="${4:?prepared icns}"
 : "${APPLE_SIGNING_IDENTITY:?}"
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,7 +39,7 @@ for arch in arm64 amd64; do
 
   cp "$binary" "$app/Contents/MacOS/openbotkit"
   cp "$here/Info.plist" "$app/Contents/Info.plist"
-  "$here/make-icns.sh" "$root/website/public/favicon.svg" "$app/Contents/Resources/OpenBotKit.icns"
+  cp "$icon" "$app/Contents/Resources/OpenBotKit.icns"
   sign -i "$bundle_id" "$binary"
   sign "$app"
 
