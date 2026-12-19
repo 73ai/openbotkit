@@ -108,3 +108,42 @@ jobs:
           args: release --clean --parallelism 2 ${{ github.ref_type != 'tag' && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  record:
+    needs: release
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+      - name: Record release hashes for nix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          gh release download "$GITHUB_REF_NAME" -p "openbotkit_${version}_checksums.txt" -O "$RUNNER_TEMP/checksums"
+          sri() {
+            hex="$(awk -v name="openbotkit_${version}_$1.tar.gz" '$2 == name { print $1 }' "$RUNNER_TEMP/checksums")"
+            test -n "$hex"
+            echo "sha256-$(echo "$hex" | xxd -r -p | base64)"
+          }
+          darwin_arm64="$(sri darwin_arm64)"
+          linux_amd64="$(sri linux_amd64)"
+          linux_arm64="$(sri linux_arm64)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin master
+            git reset --hard origin/master
+            jq -n --arg version "$version" --arg darwin_arm64 "$darwin_arm64" --arg linux_amd64 "$linux_amd64" --arg linux_arm64 "$linux_arm64" \
+              '{version: $version, hashes: {darwin_arm64: $darwin_arm64, linux_amd64: $linux_amd64, linux_arm64: $linux_arm64}}' > nix/release.json
+            git diff --quiet nix/release.json && exit 0
+            git commit -m "record $version hashes for nix" nix/release.json
+            git push origin HEAD:master && exit 0
+            sleep $((attempt * 5))
+          done
+          exit 1
