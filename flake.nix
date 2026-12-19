@@ -20,7 +20,8 @@
     in
     {
       packages = forAll (pkgs: rec {
-        obk = (pkgs.buildGoModule.override { go = pkgs.go_1_26; }) {
+        obk = pkgs.callPackage ./nix/release.nix { };
+        obk-source = (pkgs.buildGoModule.override { go = pkgs.go_1_26; }) {
           pname = "obk";
           inherit version;
           src = self;
