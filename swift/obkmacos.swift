@@ -80,169 +80,100 @@ func fetchContacts() {
 
 // MARK: - Notes
 
-func fetchNotes() {
-    let script = """
-    tell application "Notes"
-        set noteIDs to id of every note
-        set noteNames to name of every note
-        set noteDates to modification date of every note
-        set noteCreated to creation date of every note
-        set noteProtected to password protected of every note
-        set notePlain to plaintext of every note
+func runNotesScript(_ source: String) -> NSAppleEventDescriptor {
+    guard let script = NSAppleScript(source: source) else {
+        errorOutput("Failed to create Notes AppleScript", code: "internal")
+        Foundation.exit(1)
+    }
+    var failure: NSDictionary?
+    let result = script.executeAndReturnError(&failure)
+    if let failure {
+        errorOutput((failure[NSAppleScript.errorMessage] as? String) ?? "Notes access denied.", code: "permission_denied")
+        Foundation.exit(1)
+    }
+    return result
+}
 
-        set output to ""
-        repeat with i from 1 to count of noteIDs
-            set nID to item i of noteIDs
-            set nName to item i of noteNames
-            set nMod to item i of noteDates
-            set nCreated to item i of noteCreated
-            set nProt to item i of noteProtected
-            set nText to item i of notePlain
-            set output to output & nID & "%%FIELD%%" & nName & "%%FIELD%%" & nMod & "%%FIELD%%" & nCreated & "%%FIELD%%" & nProt & "%%FIELD%%" & nText & "%%RECORD%%"
-        end repeat
-        return output
+func items(_ list: NSAppleEventDescriptor?) -> [NSAppleEventDescriptor] {
+    guard let list, list.numberOfItems > 0 else { return [] }
+    return (1...list.numberOfItems).compactMap { list.atIndex($0) }
+}
+
+func trimmed(_ value: NSAppleEventDescriptor?) -> String {
+    (value?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+func fetchNotes(withBodies: Bool) {
+    let columns = items(runNotesScript("""
+    tell application "Notes"
+        return {id of every note, name of every note, modification date of every note, creation date of every note, password protected of every note\(withBodies ? ", plaintext of every note" : "")}
     end tell
-    """
-
-    let folderScript = """
+    """)).map(items)
+    let folderRows = items(runNotesScript("""
     tell application "Notes"
-        set output to ""
+        set output to {}
         repeat with f in every folder
-            set fID to id of f
-            set fName to name of f
+            set parentID to ""
+            set acctName to ""
             try
-                set parentClass to class of container of f
-                if parentClass is folder then
-                    set parentID to id of container of f
-                else
-                    set parentID to ""
-                end if
-            on error
-                set parentID to ""
+                if class of container of f is folder then set parentID to id of container of f
             end try
             try
                 set acctName to name of container of f
-            on error
-                set acctName to ""
             end try
-            set noteIDs to id of notes of f
-            set noteIDStr to ""
-            repeat with nID in noteIDs
-                set noteIDStr to noteIDStr & nID & ","
-            end repeat
-            set output to output & fID & "%%FIELD%%" & fName & "%%FIELD%%" & parentID & "%%FIELD%%" & acctName & "%%FIELD%%" & noteIDStr & "%%RECORD%%"
+            set end of output to {id of f, name of f, parentID, acctName, id of notes of f}
         end repeat
         return output
     end tell
-    """
+    """)).map(items)
 
-    // Fetch notes
-    guard let notesAS = NSAppleScript(source: script) else {
-        errorOutput("Failed to create notes AppleScript", code: "internal")
-        Foundation.exit(1)
-    }
-    var notesErr: NSDictionary?
-    let notesResult = notesAS.executeAndReturnError(&notesErr)
-    if let err = notesErr {
-        let msg = (err[NSAppleScript.errorMessage] as? String) ?? "Notes access denied."
-        errorOutput(msg, code: "permission_denied")
-        Foundation.exit(1)
-    }
-
-    // Fetch folders
-    guard let foldersAS = NSAppleScript(source: folderScript) else {
-        errorOutput("Failed to create folders AppleScript", code: "internal")
-        Foundation.exit(1)
-    }
-    var foldersErr: NSDictionary?
-    let foldersResult = foldersAS.executeAndReturnError(&foldersErr)
-    if let err = foldersErr {
-        let msg = (err[NSAppleScript.errorMessage] as? String) ?? "Notes access denied."
-        errorOutput(msg, code: "permission_denied")
+    guard let ids = columns.first, columns.allSatisfy({ $0.count == ids.count }) else {
+        errorOutput("Notes changed while they were read", code: "changed_during_read")
         Foundation.exit(1)
     }
 
     let iso = ISO8601DateFormatter()
-    iso.formatOptions = [.withInternetDateTime]
-
-    // Parse notes
-    let fieldSep = "%%FIELD%%"
-    let recordSep = "%%RECORD%%"
-
-    var notes: [[String: Any]] = []
-    let notesStr = notesResult.stringValue ?? ""
-    for record in notesStr.components(separatedBy: recordSep) {
-        let rec = record.trimmingCharacters(in: .whitespacesAndNewlines)
-        if rec.isEmpty { continue }
-        let fields = rec.components(separatedBy: fieldSep)
-        if fields.count < 6 { continue }
-
-        let modDate = parseAppleScriptDate(fields[2].trimmingCharacters(in: .whitespacesAndNewlines))
-        let createdDate = parseAppleScriptDate(fields[3].trimmingCharacters(in: .whitespacesAndNewlines))
-
-        notes.append([
-            "id": fields[0].trimmingCharacters(in: .whitespacesAndNewlines),
-            "title": fields[1].trimmingCharacters(in: .whitespacesAndNewlines),
-            "body": fields[5].trimmingCharacters(in: .whitespacesAndNewlines),
-            "passwordProtected": fields[4].trimmingCharacters(in: .whitespacesAndNewlines) == "true",
-            "createdAt": iso.string(from: createdDate),
-            "modifiedAt": iso.string(from: modDate),
-        ])
+    let notes: [[String: Any]] = ids.indices.map { i in
+        var note: [String: Any] = [
+            "id": trimmed(ids[i]),
+            "title": trimmed(columns[1][i]),
+            "modifiedAt": iso.string(from: columns[2][i].dateValue ?? Date(timeIntervalSince1970: 0)),
+            "createdAt": iso.string(from: columns[3][i].dateValue ?? Date(timeIntervalSince1970: 0)),
+            "passwordProtected": columns[4][i].booleanValue,
+        ]
+        if withBodies { note["body"] = trimmed(columns[5][i]) }
+        return note
     }
-
-    // Parse folders
-    var folders: [[String: Any]] = []
-    let foldersStr = foldersResult.stringValue ?? ""
-    for record in foldersStr.components(separatedBy: recordSep) {
-        let rec = record.trimmingCharacters(in: .whitespacesAndNewlines)
-        if rec.isEmpty { continue }
-        let fields = rec.components(separatedBy: fieldSep)
-        if fields.count < 5 { continue }
-
-        var noteIDs: [String] = []
-        let noteIDsStr = fields[4].trimmingCharacters(in: .whitespacesAndNewlines)
-        if !noteIDsStr.isEmpty {
-            for nID in noteIDsStr.components(separatedBy: ",") {
-                let trimmed = nID.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    noteIDs.append(trimmed)
-                }
-            }
-        }
-
-        folders.append([
-            "id": fields[0].trimmingCharacters(in: .whitespacesAndNewlines),
-            "name": fields[1].trimmingCharacters(in: .whitespacesAndNewlines),
-            "parentId": fields[2].trimmingCharacters(in: .whitespacesAndNewlines),
-            "account": fields[3].trimmingCharacters(in: .whitespacesAndNewlines),
-            "noteIds": noteIDs,
-        ])
+    let folders: [[String: Any]] = folderRows.filter { $0.count == 5 }.map { row in
+        [
+            "id": trimmed(row[0]),
+            "name": trimmed(row[1]),
+            "parentId": trimmed(row[2]),
+            "account": trimmed(row[3]),
+            "noteIds": items(row[4]).map(trimmed),
+        ]
     }
-
     jsonOutput(["notes": notes, "folders": folders])
 }
 
-func parseAppleScriptDate(_ s: String) -> Date {
-    let formats = [
-        "EEEE, MMMM d, yyyy 'at' h:mm:ss a",
-        "EEEE, MMMM d, yyyy 'at' h:mm:ss\u{202f}a",
-        "EEEE, d MMMM yyyy 'at' HH:mm:ss",
-        "yyyy-MM-dd HH:mm:ss Z",
-        "M/d/yyyy h:mm:ss a",
-        "d/M/yyyy h:mm:ss a",
-        "MMMM d, yyyy 'at' h:mm:ss a",
-        "MMMM d, yyyy 'at' h:mm:ss\u{202f}a",
-        "d MMMM yyyy 'at' HH:mm:ss",
-    ]
-    let df = DateFormatter()
-    df.locale = Locale(identifier: "en_US_POSIX")
-    for fmt in formats {
-        df.dateFormat = fmt
-        if let date = df.date(from: s) {
-            return date
-        }
+func fetchNoteBodies(_ ids: [String]) {
+    let quoted = ids.map {
+        "\"" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
-    return Date(timeIntervalSince1970: 0)
+    let rows = items(runNotesScript("""
+    tell application "Notes"
+        set output to {}
+        repeat with noteID in {\(quoted.joined(separator: ", "))}
+            try
+                set end of output to {noteID as text, plaintext of note id (noteID as text)}
+            end try
+        end repeat
+        return output
+    end tell
+    """)).map(items)
+    var bodies: [String: String] = [:]
+    for row in rows where row.count == 2 { bodies[trimmed(row[0])] = trimmed(row[1]) }
+    jsonOutput(["bodies": bodies])
 }
 
 // MARK: - Check Permissions
@@ -282,7 +213,7 @@ func checkPermissions() {
 
 let args = CommandLine.arguments
 guard args.count >= 2 else {
-    errorOutput("Usage: obkmacos <contacts|notes|check>", code: "usage")
+    errorOutput("Usage: obkmacos <contacts|notes|notes-index|note-bodies ID...|check>", code: "usage")
     Foundation.exit(1)
 }
 
@@ -290,10 +221,14 @@ switch args[1] {
 case "contacts":
     fetchContacts()
 case "notes":
-    fetchNotes()
+    fetchNotes(withBodies: true)
+case "notes-index":
+    fetchNotes(withBodies: false)
+case "note-bodies":
+    fetchNoteBodies(Array(args.dropFirst(2)))
 case "check":
     checkPermissions()
 default:
-    errorOutput("Unknown command: \(args[1]). Use: contacts, notes, check", code: "usage")
+    errorOutput("Unknown command: \(args[1]). Use: contacts, notes, notes-index, note-bodies, check", code: "usage")
     Foundation.exit(1)
 }
