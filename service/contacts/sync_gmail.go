@@ -40,10 +40,40 @@ func syncFromGmail(contactsDB, gmailDB *store.DB) (*SyncResult, error) {
 		return nil, err
 	}
 
+	type sender struct {
+		names  []string
+		raw    string
+		count  int
+		lastAt *time.Time
+	}
+	senders := make(map[string]*sender)
+	var emails []string
 	for _, ga := range addrs {
 		name, email := ParseEmailAddr(ga.raw)
 		if email == "" {
 			continue
+		}
+		s := senders[email]
+		if s == nil {
+			s = &sender{}
+			senders[email] = s
+			emails = append(emails, email)
+		}
+		if name != "" {
+			s.names = append(s.names, name)
+		}
+		s.raw = ga.raw
+		s.count += ga.count
+		if t := parseGmailDate(ga.lastAtRaw.String); t != nil && (s.lastAt == nil || t.After(*s.lastAt)) {
+			s.lastAt = t
+		}
+	}
+
+	for _, email := range emails {
+		s := senders[email]
+		name := ""
+		if len(s.names) > 0 {
+			name = s.names[len(s.names)-1]
 		}
 
 		existing, err := FindContactByIdentity(contactsDB, "email", email)
@@ -58,11 +88,7 @@ func syncFromGmail(contactsDB, gmailDB *store.DB) (*SyncResult, error) {
 			contactID = existing.ID
 			result.Linked++
 		} else {
-			displayName := name
-			if displayName == "" {
-				displayName = email
-			}
-			contactID, err = CreateContact(contactsDB, displayName)
+			contactID, err = CreateContact(contactsDB, bestName(name, email))
 			if err != nil {
 				slog.Error("contacts: create from gmail", "email", email, "error", err)
 				result.Errors++
@@ -73,28 +99,29 @@ func syncFromGmail(contactsDB, gmailDB *store.DB) (*SyncResult, error) {
 
 		if err := UpsertIdentity(contactsDB, &Identity{
 			ContactID: contactID, Source: "gmail", IdentityType: "email",
-			IdentityValue: email, DisplayName: name, RawValue: ga.raw,
+			IdentityValue: email, DisplayName: name, RawValue: s.raw,
 		}); err != nil {
 			result.Errors++
 			continue
 		}
 
-		if name != "" {
-			_ = AddAlias(contactsDB, contactID, name, "gmail")
+		for _, alias := range s.names {
+			_ = AddAlias(contactsDB, contactID, alias, "gmail")
 		}
 
-		var t *time.Time
-		if ga.lastAtRaw.Valid && ga.lastAtRaw.String != "" {
-			if parsed, err := time.Parse("2006-01-02 15:04:05", ga.lastAtRaw.String); err == nil {
-				t = &parsed
-			} else if parsed, err := time.Parse(time.RFC3339, ga.lastAtRaw.String); err == nil {
-				t = &parsed
-			}
-		}
-		if err := UpsertInteraction(contactsDB, contactID, "gmail", ga.count, t); err != nil {
+		if err := UpsertInteraction(contactsDB, contactID, "gmail", s.count, s.lastAt); err != nil {
 			slog.Error("contacts: gmail interaction", "email", email, "error", err)
 		}
 	}
 
 	return result, nil
+}
+
+func parseGmailDate(raw string) *time.Time {
+	for _, layout := range []string{"2006-01-02 15:04:05", time.RFC3339, "2006-01-02 15:04:05 -0700 MST"} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return &t
+		}
+	}
+	return nil
 }

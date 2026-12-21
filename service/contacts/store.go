@@ -103,7 +103,18 @@ func CountContacts(db *store.DB) (int64, error) {
 }
 
 func UpsertIdentity(db *store.DB, ident *Identity) error {
-	_, err := db.Exec(
+	var saved Identity
+	err := db.QueryRow(
+		db.Rebind(`SELECT contact_id, COALESCE(display_name, ''), COALESCE(raw_value, '') FROM contact_identities
+			WHERE source = ? AND identity_type = ? AND identity_value = ?`),
+		ident.Source, ident.IdentityType, ident.IdentityValue,
+	).Scan(&saved.ContactID, &saved.DisplayName, &saved.RawValue)
+	if err == nil && saved.ContactID == ident.ContactID &&
+		(ident.DisplayName == "" || ident.DisplayName == saved.DisplayName) &&
+		(ident.RawValue == "" || ident.RawValue == saved.RawValue) {
+		return nil
+	}
+	_, err = db.Exec(
 		db.Rebind(`INSERT INTO contact_identities (contact_id, source, identity_type, identity_value, display_name, raw_value)
 			VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT(source, identity_type, identity_value) DO UPDATE SET
@@ -134,12 +145,38 @@ func FindContactByIdentity(db *store.DB, identityType, identityValue string) (*C
 	return GetContact(db, contactID)
 }
 
+func findContactWithoutIdentity(db *store.DB, displayName string) (int64, error) {
+	var id int64
+	err := db.QueryRow(
+		db.Rebind(`SELECT c.id FROM contact_aliases a JOIN contacts c ON c.id = a.contact_id
+			WHERE a.alias_lower = ? AND a.source = 'applecontacts' AND c.display_name = ?
+			AND NOT EXISTS (SELECT 1 FROM contact_identities i WHERE i.contact_id = c.id)
+			ORDER BY c.id LIMIT 1`),
+		strings.ToLower(displayName), displayName,
+	).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("find contact by name: %w", err)
+	}
+	return id, nil
+}
+
 func AddAlias(db *store.DB, contactID int64, alias, source string) error {
 	alias = strings.TrimSpace(alias)
 	if alias == "" {
 		return nil
 	}
-	_, err := db.Exec(
+	var exists bool
+	err := db.QueryRow(
+		db.Rebind("SELECT EXISTS (SELECT 1 FROM contact_aliases WHERE contact_id = ? AND alias_lower = ?)"),
+		contactID, strings.ToLower(alias),
+	).Scan(&exists)
+	if err == nil && exists {
+		return nil
+	}
+	_, err = db.Exec(
 		db.Rebind(`INSERT INTO contact_aliases (contact_id, alias, alias_lower, source)
 			VALUES (?, ?, ?, ?)
 			ON CONFLICT(contact_id, alias_lower) DO NOTHING`),
@@ -152,7 +189,16 @@ func AddAlias(db *store.DB, contactID int64, alias, source string) error {
 }
 
 func UpsertInteraction(db *store.DB, contactID int64, channel string, count int, lastAt *time.Time) error {
-	_, err := db.Exec(
+	var savedCount int
+	var savedAt sql.NullTime
+	err := db.QueryRow(
+		db.Rebind("SELECT message_count, last_interaction_at FROM contact_interactions WHERE contact_id = ? AND channel = ?"),
+		contactID, channel,
+	).Scan(&savedCount, &savedAt)
+	if err == nil && savedCount == count && savedAt.Valid == (lastAt != nil) && (lastAt == nil || savedAt.Time.Equal(*lastAt)) {
+		return nil
+	}
+	_, err = db.Exec(
 		db.Rebind(`INSERT INTO contact_interactions (contact_id, channel, message_count, last_interaction_at)
 			VALUES (?, ?, ?, ?)
 			ON CONFLICT(contact_id, channel) DO UPDATE SET

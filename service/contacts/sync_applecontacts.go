@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/73ai/openbotkit/internal/obkmacos"
@@ -36,6 +37,11 @@ type applePerson struct {
 	nickname  string
 	phones    []string
 	emails    []string
+}
+
+func (p applePerson) hasIdentity() bool {
+	return slices.ContainsFunc(p.phones, func(ph string) bool { return NormalizePhone(ph) != "" }) ||
+		slices.ContainsFunc(p.emails, func(em string) bool { return NormalizeEmail(em) != "" })
 }
 
 func fetchAppleContacts() ([]applePerson, error) {
@@ -110,10 +116,18 @@ func importApplePerson(db *store.DB, p applePerson, result *SyncResult) error {
 		}
 	}
 
+	displayName := bestName(strings.TrimSpace(p.firstName+" "+p.lastName), p.firstName, p.lastName, p.nickname)
+	if !found && !p.hasIdentity() {
+		id, err := findContactWithoutIdentity(db, displayName)
+		if err != nil {
+			return err
+		}
+		contactID, found = id, id != 0
+	}
+
 	if found {
 		result.Linked++
 	} else {
-		displayName := bestName(strings.TrimSpace(p.firstName+" "+p.lastName), p.firstName, p.lastName, p.nickname)
 		var err error
 		contactID, err = CreateContact(db, displayName)
 		if err != nil {
