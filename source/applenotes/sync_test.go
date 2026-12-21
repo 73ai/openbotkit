@@ -15,10 +15,10 @@ func TestCheckPermission_Integration(t *testing.T) {
 	}
 }
 
-func TestFetchAll_Integration(t *testing.T) {
-	notes, folders, noteToFolder, err := FetchAll()
+func TestFetchIndex_Integration(t *testing.T) {
+	notes, folders, noteToFolder, err := FetchIndex()
 	if err != nil {
-		t.Fatalf("FetchAll: %v", err)
+		t.Fatalf("FetchIndex: %v", err)
 	}
 
 	t.Logf("fetched %d notes, %d folders, %d note-to-folder mappings",

@@ -7,10 +7,10 @@ import (
 	"github.com/73ai/openbotkit/internal/obkmacos"
 )
 
-// FetchAll fetches all notes and folders from Apple Notes via the obkmacos helper.
+// FetchIndex fetches every note without its body, and all folders, via the obkmacos helper.
 // Returns notes, folders, and a noteAppleID -> Folder map.
-func FetchAll() ([]Note, []Folder, map[string]Folder, error) {
-	resp, err := obkmacos.FetchNotes()
+func FetchIndex() ([]Note, []Folder, map[string]Folder, error) {
+	resp, err := obkmacos.FetchNotesIndex()
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("fetch notes: %w", err)
 	}

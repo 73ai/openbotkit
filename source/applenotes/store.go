@@ -41,6 +41,40 @@ func SaveFolder(db *store.DB, folder *Folder) error {
 	return nil
 }
 
+func noteIndex(db *store.DB) (map[string]Note, error) {
+	rows, err := db.Query(`SELECT apple_id, title, folder, folder_id, account, password_protected, modified_at FROM applenotes_notes`)
+	if err != nil {
+		return nil, fmt.Errorf("list note index: %w", err)
+	}
+	defer rows.Close()
+	index := make(map[string]Note)
+	for rows.Next() {
+		var n Note
+		if err := rows.Scan(&n.AppleID, &n.Title, &n.Folder, &n.FolderID, &n.Account, &n.PasswordProtected, &n.ModifiedAt); err != nil {
+			return nil, fmt.Errorf("scan note index: %w", err)
+		}
+		index[n.AppleID] = n
+	}
+	return index, rows.Err()
+}
+
+func folderIndex(db *store.DB) (map[string]Folder, error) {
+	rows, err := db.Query(`SELECT apple_id, name, COALESCE(parent_apple_id, ''), COALESCE(account, '') FROM applenotes_folders`)
+	if err != nil {
+		return nil, fmt.Errorf("list folder index: %w", err)
+	}
+	defer rows.Close()
+	index := make(map[string]Folder)
+	for rows.Next() {
+		var f Folder
+		if err := rows.Scan(&f.AppleID, &f.Name, &f.ParentAppleID, &f.Account); err != nil {
+			return nil, fmt.Errorf("scan folder index: %w", err)
+		}
+		index[f.AppleID] = f
+	}
+	return index, rows.Err()
+}
+
 func GetNote(db *store.DB, appleID string) (*Note, error) {
 	var n Note
 	err := db.QueryRow(

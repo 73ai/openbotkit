@@ -3,10 +3,12 @@ package obkmacos
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -80,8 +82,37 @@ func FetchContacts() ([]Contact, error) {
 	return resp.Contacts, nil
 }
 
-func FetchNotes() (*NotesResponse, error) {
-	out, err := run("notes")
+func FetchNotesIndex() (*NotesResponse, error) {
+	resp, err := fetchNotes("notes-index")
+	if helperIsOlder(err) {
+		return fetchNotes("notes")
+	}
+	return resp, err
+}
+
+func FetchNoteBodies(ids []string) (map[string]string, error) {
+	bodies := make(map[string]string, len(ids))
+	for chunk := range slices.Chunk(ids, 500) {
+		out, err := run("note-bodies", chunk...)
+		if helperIsOlder(err) {
+			return allNoteBodies()
+		}
+		if err != nil {
+			return nil, err
+		}
+		var resp struct {
+			Bodies map[string]string `json:"bodies"`
+		}
+		if err := json.Unmarshal(out, &resp); err != nil {
+			return nil, fmt.Errorf("obkmacos: parse note bodies: %w", err)
+		}
+		maps.Copy(bodies, resp.Bodies)
+	}
+	return bodies, nil
+}
+
+func fetchNotes(subcommand string) (*NotesResponse, error) {
+	out, err := run(subcommand)
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +121,22 @@ func FetchNotes() (*NotesResponse, error) {
 		return nil, fmt.Errorf("obkmacos: parse notes: %w", err)
 	}
 	return &resp, nil
+}
+
+func allNoteBodies() (map[string]string, error) {
+	resp, err := fetchNotes("notes")
+	if err != nil {
+		return nil, err
+	}
+	bodies := make(map[string]string, len(resp.Notes))
+	for _, n := range resp.Notes {
+		bodies[n.ID] = n.Body
+	}
+	return bodies, nil
+}
+
+func helperIsOlder(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "Unknown command")
 }
 
 func CheckPermissions() (*PermissionStatus, error) {
@@ -115,12 +162,12 @@ func ParseNoteTime(s string) time.Time {
 	return t
 }
 
-func run(subcommand string) ([]byte, error) {
+func run(subcommand string, args ...string) ([]byte, error) {
 	binPath := BinaryPath()
 	if _, err := os.Stat(binPath); err != nil {
 		return nil, fmt.Errorf("obkmacos binary not found at %s — run 'make install' or 'obk setup'", binPath)
 	}
-	cmd := exec.Command(binPath, subcommand)
+	cmd := exec.Command(binPath, append([]string{subcommand}, args...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		var errResp errorResponse
