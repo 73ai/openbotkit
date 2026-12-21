@@ -11,7 +11,7 @@ import (
 	"github.com/73ai/openbotkit/store"
 )
 
-const appleNotesSyncInterval = 30 * time.Second
+const appleNotesSyncInterval = 15 * time.Minute
 
 // runAppleNotesSync starts a goroutine that periodically syncs Apple Notes.
 // Only runs on macOS. Errors are sent on the returned channel.
