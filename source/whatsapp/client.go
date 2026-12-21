@@ -2,6 +2,7 @@ package whatsapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -146,7 +147,7 @@ func (c *Client) ReconnectWithBackoff(ctx context.Context) error {
 		err := c.wm.Connect()
 		c.mu.Unlock()
 
-		if err == nil {
+		if err == nil || errors.Is(err, whatsmeow.ErrAlreadyConnected) {
 			return nil
 		}
 		fmt.Printf("reconnect attempt %d failed: %v\n", attempt+1, err)
