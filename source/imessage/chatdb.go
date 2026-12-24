@@ -1,13 +1,16 @@
 package imessage
 
 import (
+	"bytes"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const defaultChatDBPath = "~/Library/Messages/chat.db"
@@ -26,7 +29,7 @@ func defaultOpenChatDB() (*sql.DB, error) {
 		path = filepath.Join(home, path[2:])
 	}
 
-	db, err := sql.Open("sqlite3", path+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
 	if err != nil {
 		return nil, fmt.Errorf("open chat.db: %w (does your terminal have Full Disk Access?)", err)
 	}
@@ -71,7 +74,7 @@ func FetchHandles(chatDB *sql.DB) ([]Handle, error) {
 
 func FetchChats(chatDB *sql.DB) ([]Chat, error) {
 	rows, err := chatDB.Query(`
-		SELECT c.guid, c.display_name, c.service_name,
+		SELECT c.guid, COALESCE(c.display_name, ''), c.service_name,
 			GROUP_CONCAT(h.id) as participants
 		FROM chat c
 		LEFT JOIN chat_handle_join chj ON chj.chat_id = c.ROWID
@@ -100,7 +103,7 @@ func FetchChats(chatDB *sql.DB) ([]Chat, error) {
 
 func FetchMessagesSince(chatDB *sql.DB, sinceROWID int64) ([]Message, int, error) {
 	rows, err := chatDB.Query(`
-		SELECT m.ROWID, m.guid, m.text, m.is_from_me, m.is_read,
+		SELECT m.ROWID, m.guid, m.text, m.attributedBody, m.is_from_me, m.is_read,
 			m.date, m.date_read,
 			COALESCE(h.id, '') as sender_id,
 			COALESCE(h.service, '') as sender_service,
@@ -128,8 +131,9 @@ func FetchMessagesSince(chatDB *sql.DB, sinceROWID int64) ([]Message, int, error
 		var isFromMe, isRead, hasAttachments int
 		var dateNanos, dateReadNanos int64
 		var text sql.NullString
+		var attributedBody []byte
 
-		if err := rows.Scan(&m.AppleROWID, &m.GUID, &text, &isFromMe, &isRead,
+		if err := rows.Scan(&m.AppleROWID, &m.GUID, &text, &attributedBody, &isFromMe, &isRead,
 			&dateNanos, &dateReadNanos,
 			&m.SenderID, &m.SenderService, &m.ChatGUID, &m.ChatDisplayName,
 			&hasAttachments, &m.ReplyToGUID, &m.AssociatedMessageGUID,
@@ -137,6 +141,9 @@ func FetchMessagesSince(chatDB *sql.DB, sinceROWID int64) ([]Message, int, error
 			return nil, 0, fmt.Errorf("scan message: %w", err)
 		}
 
+		if !text.Valid {
+			text.String, text.Valid = decodeAttributedBody(attributedBody)
+		}
 		if !text.Valid {
 			skipped++
 			continue
@@ -159,6 +166,26 @@ func FetchMessagesSince(chatDB *sql.DB, sinceROWID int64) ([]Message, int, error
 		messages = append(messages, m)
 	}
 	return messages, skipped, rows.Err()
+}
+
+func decodeAttributedBody(body []byte) (string, bool) {
+	_, rest, found := bytes.Cut(body, []byte("NSString"))
+	if !found || len(rest) < 6 || rest[4] != '+' {
+		return "", false
+	}
+	size, rest := int(rest[5]), rest[6:]
+	switch {
+	case size == 0x81 && len(rest) >= 2:
+		size, rest = int(binary.LittleEndian.Uint16(rest)), rest[2:]
+	case size == 0x82 && len(rest) >= 4:
+		size, rest = int(binary.LittleEndian.Uint32(rest)), rest[4:]
+	case size >= 0x80:
+		return "", false
+	}
+	if size == 0 || size > len(rest) || !utf8.Valid(rest[:size]) {
+		return "", false
+	}
+	return string(rest[:size]), true
 }
 
 func fetchAttachments(chatDB *sql.DB, messageROWID int64) ([]AttachmentMeta, error) {

@@ -2,10 +2,11 @@ package imessage
 
 import (
 	"database/sql"
+	"encoding/base64"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-
-	_ "github.com/mattn/go-sqlite3"
 
 	"github.com/73ai/openbotkit/store"
 )
@@ -17,7 +18,7 @@ func createMockChatDB(t *testing.T) (db *sql.DB, dbPath string) {
 	t.Helper()
 
 	dbPath = filepath.Join(t.TempDir(), "mock_chat.db")
-	db, err := sql.Open("sqlite3", dbPath)
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatalf("open mock chat.db: %v", err)
 	}
@@ -43,6 +44,7 @@ func createMockChatDB(t *testing.T) (db *sql.DB, dbPath string) {
 			ROWID INTEGER PRIMARY KEY,
 			guid TEXT,
 			text TEXT,
+			attributedBody BLOB,
 			handle_id INTEGER,
 			is_from_me INTEGER DEFAULT 0,
 			is_read INTEGER DEFAULT 0,
@@ -103,7 +105,7 @@ func TestSync(t *testing.T) {
 	_, mockPath := createMockChatDB(t)
 
 	original := OpenChatDB
-	OpenChatDB = func() (*sql.DB, error) { return sql.Open("sqlite3", mockPath+"?mode=ro") }
+	OpenChatDB = func() (*sql.DB, error) { return sql.Open("sqlite", "file:"+mockPath+"?mode=ro") }
 	t.Cleanup(func() { OpenChatDB = original })
 
 	dbPath := filepath.Join(t.TempDir(), "app.db")
@@ -149,7 +151,7 @@ func TestSyncIncremental(t *testing.T) {
 	mockDB, mockPath := createMockChatDB(t)
 
 	original := OpenChatDB
-	OpenChatDB = func() (*sql.DB, error) { return sql.Open("sqlite3", mockPath+"?mode=ro") }
+	OpenChatDB = func() (*sql.DB, error) { return sql.Open("sqlite", "file:"+mockPath+"?mode=ro") }
 	t.Cleanup(func() { OpenChatDB = original })
 
 	dbPath := filepath.Join(t.TempDir(), "app.db")
@@ -192,7 +194,7 @@ func TestSyncFull(t *testing.T) {
 	_, mockPath := createMockChatDB(t)
 
 	original := OpenChatDB
-	OpenChatDB = func() (*sql.DB, error) { return sql.Open("sqlite3", mockPath+"?mode=ro") }
+	OpenChatDB = func() (*sql.DB, error) { return sql.Open("sqlite", "file:"+mockPath+"?mode=ro") }
 	t.Cleanup(func() { OpenChatDB = original })
 
 	dbPath := filepath.Join(t.TempDir(), "app.db")
@@ -212,5 +214,84 @@ func TestSyncFull(t *testing.T) {
 	}
 	if result.Synced != 2 {
 		t.Errorf("full sync: synced = %d, want 2", result.Synced)
+	}
+}
+
+const (
+	archivedShortBody = "BAtzdHJlYW10eXBlZIHoA4QBQISEhBJOU0F0dHJpYnV0ZWRTdHJpbmcAhIQITlNPYmplY3QAhZKEhIQITlNTdHJpbmcBlIQBKxdZb3VyIE9UUCBpcyA0ODI5MTMg8J+ZgoaEAmlJARWShISEDE5TRGljdGlvbmFyeQCUhAFpAZKElpYdX19rSU1NZXNzYWdlUGFydEF0dHJpYnV0ZU5hbWWGkoSEhAhOU051bWJlcgCEhAdOU1ZhbHVlAJSEASqEhAFxnQCGhoY="
+	archivedLongBody  = "BAtzdHJlYW10eXBlZIHoA4QBQISEhBlOU011dGFibGVBdHRyaWJ1dGVkU3RyaW5nAISEEk5TQXR0cmlidXRlZFN0cmluZwCEhAhOU09iamVjdACFkoSEhA9OU011dGFibGVTdHJpbmcBhIQITlNTdHJpbmcBlYQBK4F8AeCkqOCkruCkuOCljeCkpOClhyDgpKjgpK7gpLjgpY3gpKTgpYcg4KSo4KSu4KS44KWN4KSk4KWHIOCkqOCkruCkuOCljeCkpOClhyDgpKjgpK7gpLjgpY3gpKTgpYcg4KSo4KSu4KS44KWN4KSk4KWHIOCkqOCkruCkuOCljeCkpOClhyDgpKjgpK7gpLjgpY3gpKTgpYcg4KSo4KSu4KS44KWN4KSk4KWHIOCkqOCkruCkuOCljeCkpOClhyDgpKjgpK7gpLjgpY3gpKTgpYcg4KSo4KSu4KS44KWN4KSk4KWHIOCkqOCkruCkuOCljeCkpOClhyDgpKjgpK7gpLjgpY3gpKTgpYcg4KSo4KSu4KS44KWN4KSk4KWHIOCkqOCkruCkuOCljeCkpOClhyDgpKjgpK7gpLjgpY3gpKTgpYcg4KSo4KSu4KS44KWN4KSk4KWHIOCkqOCkruCkuOCljeCkpOClhyDgpKjgpK7gpLjgpY3gpKTgpYcghoQCaUkBgYwAkoSEhAxOU0RpY3Rpb25hcnkAlYQBaQGShJiYHV9fa0lNTWVzc2FnZVBhcnRBdHRyaWJ1dGVOYW1lhpKEhIQITlNOdW1iZXIAhIQHTlNWYWx1ZQCVhAEqhIQBcZ8AhoaG"
+)
+
+func TestSyncReadsMessagesDatabaseFromHome(t *testing.T) {
+	mockDB, mockPath := createMockChatDB(t)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := mockDB.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := func(encoded string) []byte {
+		t.Helper()
+		data, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	short, long := body(archivedShortBody), body(archivedLongBody)
+
+	exec(`INSERT INTO chat (ROWID, guid, display_name, service_name) VALUES (2, 'SMS;-;+0987654321', NULL, 'SMS')`)
+	insert := `INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date) VALUES (?, ?, ?, ?, 2, 727013000000000000)`
+	exec(insert, 4, "short", nil, short)
+	exec(insert, 5, "long", nil, long)
+	exec(insert, 6, "plain", "plain text wins", short)
+	exec(insert, 7, "truncated", nil, long[:200])
+	for id := 4; id <= 7; id++ {
+		exec(`INSERT INTO chat_message_join (chat_id, message_id) VALUES (2, ?)`, id)
+	}
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, "Library", "Messages"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(mockPath, filepath.Join(home, "Library", "Messages", "chat.db")); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := store.Open(store.Config{Driver: "sqlite", DSN: filepath.Join(t.TempDir(), "app.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	result, err := Sync(db, SyncOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Synced != 5 || result.Skipped != 2 || result.Errors != 0 {
+		t.Errorf("result = %+v, want 5 synced, 2 skipped, 0 errors", *result)
+	}
+	for guid, want := range map[string]string{
+		"short": "Your OTP is 482913 🙂",
+		"long":  strings.Repeat("नमस्ते ", 20),
+		"plain": "plain text wins",
+	} {
+		msg, err := GetMessage(db, guid)
+		if err != nil {
+			t.Fatalf("get %s: %v", guid, err)
+		}
+		if msg.Text != want {
+			t.Errorf("%s text = %q, want %q", guid, msg.Text, want)
+		}
+	}
+
+	chatDB, err := OpenChatDB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer chatDB.Close()
+	if _, err := chatDB.Exec(`DELETE FROM message`); err == nil {
+		t.Error("chat.db opened writable, want read-only")
 	}
 }
