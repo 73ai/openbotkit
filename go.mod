@@ -13,7 +13,6 @@ require (
 	github.com/gotd/contrib v0.25.0
 	github.com/gotd/td v0.161.0
 	github.com/lib/pq v1.11.2
-	github.com/mattn/go-sqlite3 v1.14.52
 	github.com/minio/minio-go/v7 v7.2.1
 	github.com/refraction-networking/utls v1.8.2
 	github.com/riverqueue/river v0.31.0

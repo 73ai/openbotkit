@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	_ "github.com/mattn/go-sqlite3"
 	"golang.org/x/crypto/pbkdf2"
+	_ "modernc.org/sqlite"
 )
 
 func TestDecryptCookie(t *testing.T) {
@@ -62,7 +62,7 @@ func TestExtractCookieFromDB(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "Cookies")
 
-	db, err := sql.Open("sqlite3", dbPath)
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,8 +13,8 @@ import (
 	"runtime"
 	"strings"
 
-	_ "github.com/mattn/go-sqlite3"
 	"golang.org/x/crypto/pbkdf2"
+	_ "modernc.org/sqlite"
 )
 
 var xoxdRe = regexp.MustCompile(`xoxd-[a-zA-Z0-9%/+=_-]+`)
@@ -76,7 +76,7 @@ func extractCookieFromDB(dbPath string, key []byte) (string, error) {
 	}
 	defer os.Remove(tmp)
 
-	db, err := sql.Open("sqlite3", tmp+"?mode=ro")
+	db, err := sql.Open("sqlite", tmp+"?mode=ro")
 	if err != nil {
 		return "", fmt.Errorf("open cookie db: %w", err)
 	}
